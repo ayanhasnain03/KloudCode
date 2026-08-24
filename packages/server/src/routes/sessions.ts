@@ -3,11 +3,11 @@ import { HTTPException } from "hono/http-exception";
 import * as Sentry from "@sentry/hono/bun";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { findSupportedChatModel } from "@kloud-code/shared";
 import { db } from "@kloud-code/database";
 import { Role, Mode, MessageStatus } from "@kloud-code/database/enums";
 import { requireAuth, type AuthenticatedEnv } from "../middleware/require-auth";
-
+import { isSupportedChatModel } from "../lib/models";
+import { requireCreditsBalance } from "../middleware/require-credits";
 
 const createSessionSchema = z.object({
   title: z.string().min(1),
@@ -17,7 +17,7 @@ const createSessionSchema = z.object({
     content: z.string(),
     mode: z.enum(Mode),
     model: z.string()
-      .refine((id) => !!findSupportedChatModel(id), {
+      .refine((id) => !!isSupportedChatModel(id), {
         message: 'Invalid chat model',
       })
   }).optional(),
@@ -92,7 +92,7 @@ const app = new Hono<AuthenticatedEnv>()
     })
     return c.json(session);
   })
-  .post("/", createSessionValidator, async (c) => {
+  .post("/", requireCreditsBalance, createSessionValidator, async (c) => {
     const userId = c.get("userId");
     if (!userId) {
       return c.json({ error: "Unauthorized. Please login to continue." }, 401);

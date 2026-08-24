@@ -3,7 +3,7 @@ import { z } from "zod";
 import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 
-import { streamText as aiStreamText, stepCountIs } from "ai"
+import { streamText as aiStreamText, stepCountIs, type LanguageModelUsage } from "ai"
 import { createTools } from "../tools";
 import { db } from "@kloud-code/database";
 import { buildSystemPrompt } from "../system-prompt";
@@ -14,6 +14,9 @@ import { messagePartsSchema, type ChatStreamEvent, type MessagePart, toolCallArg
 import type { Prisma } from "@kloud-code/database"
 import { isSupportedChatModel, resolveChatModel } from "../lib/models";
 import { requireAuth, type AuthenticatedEnv } from "../middleware/require-auth";
+import { requireCreditsBalance } from "../middleware/require-credits";
+import { calculateCreditsForUsage } from "../lib/credits";
+import { ingestAiUsage } from "../lib/polar";
 
 const submitSchema = z.object({
   content: z.string(),
@@ -65,6 +68,7 @@ function getResumableUserMessage(
 
 type StreamParams = {
   sessionId: string;
+  userId: string;
   model: string;
   cwd: string | null;
   history: { role: "user" | "assistant"; content: string }[];
@@ -72,12 +76,16 @@ type StreamParams = {
   abortController: AbortController
 }
 
+type IngestUsageForMessageParams = {
+  messageId: string;
+  status: "completed" | "interrupted";
+};
 
 async function streamAIResponse(
   stream: Parameters<Parameters<typeof streamSSE>[1]>[0],
   params: StreamParams
 ) {
-  const { sessionId, model, cwd, history, mode, abortController } = params;
+  const { sessionId, userId, model, cwd, history, mode, abortController } = params;
 
 
   const startTime = Date.now();
@@ -92,6 +100,9 @@ async function streamAIResponse(
       .join("");
 
   const resolvedModel = resolveChatModel(model);
+  let completedUsage: LanguageModelUsage | null = null;
+
+
 
   const persistInterruptedMessage = async () => {
     const fullText = getFullText();
@@ -100,7 +111,7 @@ async function streamAIResponse(
     const elapsedMs = Date.now() - startTime;
     const validatedParts: Prisma.InputJsonValue | undefined = parts.length > 0 ? messagePartsSchema.parse(parts) : undefined;
 
-    await db.message.create({
+    return await db.message.create({
       data: {
         sessionId,
         role: "ASSISTANT",
@@ -112,7 +123,34 @@ async function streamAIResponse(
         parts: validatedParts
       }
     })
-  }
+  };
+
+
+  const ingestUsageForMessage = async ({ messageId, status }: IngestUsageForMessageParams) => {
+    if (!completedUsage) return;
+    try {
+      const billableUsage = calculateCreditsForUsage({
+        provider: resolvedModel.provider,
+        model: resolvedModel.modelId,
+        usage: completedUsage
+      });
+
+      await ingestAiUsage({
+        externalCustomerId: userId,
+        eventId: `chat-message:${messageId}`,
+        credits: billableUsage.credits,
+      });
+    } catch (error) {
+      console.error("Failed to ingest usage for message", error);
+    }
+  };
+
+  const persistInterruptedMessageAndUsage = async () => {
+    const interruptedMessage = await persistInterruptedMessage();
+    if (!interruptedMessage) return;
+    await ingestUsageForMessage({ messageId: interruptedMessage.id, status: "interrupted" });
+  };
+
   try {
     const result = aiStreamText({
       model: resolvedModel.model,
@@ -124,6 +162,9 @@ async function streamAIResponse(
       providerOptions: resolvedModel.providerOptions as Parameters<
         typeof aiStreamText
       >[0]["providerOptions"],
+      onFinish: (result) => {
+        completedUsage = result.usage;
+      }
     });
 
     const appendReasoningDelta = async (delta: string) => {
@@ -245,7 +286,7 @@ async function streamAIResponse(
     }
 
     if (stream.aborted || abortController.signal.aborted) {
-      await persistInterruptedMessage();
+      await persistInterruptedMessageAndUsage();
       return;
     }
 
@@ -279,6 +320,7 @@ async function streamAIResponse(
         parts: validatedParts
       }
     });
+    await ingestUsageForMessage({ messageId: assistantMessage.id, status: "completed" });
 
     const doneEvent: ChatStreamEvent = {
       type: "done",
@@ -292,7 +334,7 @@ async function streamAIResponse(
     })
   } catch (error) {
     if (abortController.signal.aborted) {
-      await persistInterruptedMessage();
+      await persistInterruptedMessageAndUsage();
       return;
     };
 
@@ -320,6 +362,7 @@ async function streamAIResponse(
 
 const app = new Hono<AuthenticatedEnv>()
   .use(requireAuth)
+  .use(requireCreditsBalance)
   .post("/:sessionId/resume", async (c) => {
     const sessionId = c.req.param("sessionId");
     const userId = c.get("userId");
@@ -392,6 +435,7 @@ const app = new Hono<AuthenticatedEnv>()
         try {
           await streamAIResponse(stream, {
             sessionId,
+            userId,
             model: resumableMessage.model,
             cwd: session.cwd,
             history,
@@ -421,91 +465,94 @@ const app = new Hono<AuthenticatedEnv>()
       throw error;
     }
   })
-  .post("/:sessionId", submitValidator, async (c) => {
-    const sessionId = c.req.param("sessionId");
-    const userId = c.get("userId");
-    if (!sessionId) return c.json({
-      error: "Session not found"
-    }, 404)
-    if (!userId) {
-      return c.json({ error: "Unauthorized. Please login to continue." }, 401);
-    }
-
-    const session = await db.session.findFirst({
-      where: {
-        id: sessionId,
-        userId,
-      },
-      include: {
-        messages: {
-          orderBy: {
-            createdAt: "asc"
-          }
-        }
-      }
-
-    })
-
-    if (!session) {
-      return c.json({
+  .post("/:sessionId",
+    requireCreditsBalance,
+    submitValidator, async (c) => {
+      const sessionId = c.req.param("sessionId");
+      const userId = c.get("userId");
+      if (!sessionId) return c.json({
         error: "Session not found"
       }, 404)
-    }
-
-    const data = c.req.valid("json")
-
-    await db.message.create({
-      data: {
-        sessionId,
-        role: "USER",
-        status: MessageStatus.COMPLETED,
-        model: data.model,
-        content: data.content,
-        mode: data.mode
+      if (!userId) {
+        return c.json({ error: "Unauthorized. Please login to continue." }, 401);
       }
-    });
 
-
-    const history = buildConversationHistroy([
-      ...session.messages,
-      {
-        role: "USER" as const,
-        content: data.content,
-        status: MessageStatus.COMPLETED
-      }
-    ])
-
-
-    const abortController = new AbortController();
-
-    return streamSSE(
-      c,
-      async (stream) => {
-        stream.onAbort(() => {
-          abortController.abort();
-        });
-        await streamAIResponse(stream, {
-          sessionId,
-          model: data.model,
-          cwd: session.cwd,
-          history,
-          mode: data.mode,
-          abortController
-        })
-      },
-      async (err, stream) => {
-        const message = err instanceof Error ? err.message : String(err);
-        const errorEvent: ChatStreamEvent = {
-          type: "error",
-          message
+      const session = await db.session.findFirst({
+        where: {
+          id: sessionId,
+          userId,
+        },
+        include: {
+          messages: {
+            orderBy: {
+              createdAt: "asc"
+            }
+          }
         }
-        await stream.writeSSE({
-          event: "error", data: JSON.stringify(errorEvent)
-        })
-      }
-    );
 
-  });
+      })
+
+      if (!session) {
+        return c.json({
+          error: "Session not found"
+        }, 404)
+      }
+
+      const data = c.req.valid("json")
+
+      await db.message.create({
+        data: {
+          sessionId,
+          role: "USER",
+          status: MessageStatus.COMPLETED,
+          model: data.model,
+          content: data.content,
+          mode: data.mode
+        }
+      });
+
+
+      const history = buildConversationHistroy([
+        ...session.messages,
+        {
+          role: "USER" as const,
+          content: data.content,
+          status: MessageStatus.COMPLETED
+        }
+      ])
+
+
+      const abortController = new AbortController();
+
+      return streamSSE(
+        c,
+        async (stream) => {
+          stream.onAbort(() => {
+            abortController.abort();
+          });
+          await streamAIResponse(stream, {
+            sessionId,
+            userId,
+            model: data.model,
+            cwd: session.cwd,
+            history,
+            mode: data.mode,
+            abortController
+          })
+        },
+        async (err, stream) => {
+          const message = err instanceof Error ? err.message : String(err);
+          const errorEvent: ChatStreamEvent = {
+            type: "error",
+            message
+          }
+          await stream.writeSSE({
+            event: "error", data: JSON.stringify(errorEvent)
+          })
+        }
+      );
+
+    });
 
 
 export default app;

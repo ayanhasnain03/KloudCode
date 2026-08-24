@@ -6,7 +6,7 @@ import { SUPPORTED_CHAT_MODELS } from "@kloud-code/shared";
 import { clearLastSessionId } from "../../lib/last-session";
 import { performLogin } from "../../lib/oauth";
 import { clearAuth, isLoggedIn } from "../../lib/auth";
-
+import { onUpgradeCheckout, onBillingPortal } from "../../lib/upgrade";
 export const COMMANDS: Command[] = [
   {
     name: "new",
@@ -122,7 +122,18 @@ export const COMMANDS: Command[] = [
     value: "/upgrade",
     description: "Upgrade your plan for higher limits",
     action: async (ctx) => {
-      // TODO
+      if (!isLoggedIn()) {
+        ctx.toast.error("Unauthorized. Please login to continue.");
+        return;
+      }
+      ctx.toast.info("Redirecting to checkout...");
+      try {
+        await onUpgradeCheckout();
+        ctx.toast.success("Redirected to checkout. Please complete the payment to upgrade your plan.");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "An unknown error occurred";
+        ctx.toast.error(`Upgrade failed: ${message}. Please try again.`);
+      }
     },
   },
 
@@ -131,7 +142,18 @@ export const COMMANDS: Command[] = [
     value: "/usage",
     description: "View your usage and billing details",
     action: async (ctx) => {
-      // TODO
+      if (!isLoggedIn()) {
+        ctx.toast.error("Unauthorized. Please login to continue.");
+        return;
+      }
+      ctx.toast.info("Redirecting to billing portal...");
+      try {
+        await onBillingPortal();
+        ctx.toast.success("Redirected to billing portal. Please view your usage and billing details.");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "An unknown error occurred";
+        ctx.toast.error(`Billing portal failed: ${message}. Please try again.`);
+      }
     },
   },
 
