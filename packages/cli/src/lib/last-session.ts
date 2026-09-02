@@ -2,7 +2,9 @@ import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const CONFIG_DIR = join(homedir(), ".kloud-code");
+import { BRAND } from "./brand";
+
+const CONFIG_DIR = join(homedir(), BRAND.configDir);
 const LAST_SESSION_PATH = join(CONFIG_DIR, "last-session.json");
 
 type LastSession = {

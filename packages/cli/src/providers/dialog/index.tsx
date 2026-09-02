@@ -120,18 +120,16 @@ function Dialog({ currentDialog, close }: DialogProps) {
               alignItems="flex-start"
               justifyContent="space-between"
             >
-              <box flexDirection="column" gap={0} flexGrow={1}>
+              <box flexDirection="column" gap={0} flexGrow={1} overflow="hidden" minWidth={0}>
                 <text attributes={TextAttributes.BOLD} fg={colors.text}>
                   {currentDialog.title}
                 </text>
-                <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
+                <text fg={colors.textMuted} wrapMode="none" width="100%">
                   {currentDialog.description ?? ""}
                 </text>
               </box>
 
-              <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-                esc
-              </text>
+              <text fg={colors.textDim}>esc</text>
             </box>
 
             <box height={1} width="100%" backgroundColor={colors.borderSoft} />
@@ -140,8 +138,8 @@ function Dialog({ currentDialog, close }: DialogProps) {
               {currentDialog.children}
             </box>
 
-            <box flexDirection="row" justifyContent="center" height={1}>
-              <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
+            <box flexDirection="row" justifyContent="center" height={1} overflow="hidden" width="100%">
+              <text fg={colors.textDim} wrapMode="none" width="100%">
                 {currentDialog.hints ?? ""}
               </text>
             </box>

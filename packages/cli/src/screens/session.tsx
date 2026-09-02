@@ -11,93 +11,59 @@ import z from "zod";
 import { useToast } from "../providers/toast";
 import { getErrorMessage } from "../lib/http-errors";
 import { SessionShell } from "../components/session-shell";
-import { useChat, type Message, type ClientMessagePart } from "../hooks/use-chat";
-import pretryMs from "pretty-ms"
-import { messagePartsSchema, type SupportedChatModelId } from "@kloud-code/shared";
+
+import { useChat, toClientParts, type Message } from "../hooks/use-chat"
+import prettyMs from "pretty-ms";
+import { Mode, type ModeType, type SupportedChatModelId } from "@kloud-code/shared";
 import { useKeyboard } from "@opentui/react";
-import { MessageStatus } from "@kloud-code/database";
-import { Mode } from "@kloud-code/database/enums";
+
 import { useKeyboardLayer } from "../providers/keyboard-layer";
 import { writeLastSessionId, clearLastSessionId } from "../lib/last-session";
 import { LoadingPanel } from "../components/spinner";
+import { COPY } from "../lib/brand";
 
 type SessionData = InferResponseType<typeof apiClient.sessions[":id"]["$get"], 200>
 
 
 
-function mapDbMessages(dbMessages: SessionData["messages"]): Message[] {
-  return dbMessages.map((m): Message => {
-    if (m.role === "ERROR") {
-      return {
-        id: m.id,
-        role: "error",
-        content: m.content
-      }
-    }
-    if (m.role === "USER") {
-      return {
-        id: m.id,
-        role: "user",
-        content: m.content,
-        mode: m.mode,
-        model: m.model as SupportedChatModelId
-      }
-    }
 
-    const parsedParts = m.parts === null ? null : messagePartsSchema.safeParse(m.parts);
-    const parts: ClientMessagePart[] = parsedParts?.success ? parsedParts.data.map((p): ClientMessagePart => {
-      if (p.type === "tool-call") {
-        return {
-          ...p,
-          status: "done" as const
-        }
-      }
-      return p;
-    }) : [];
-    return {
-      id: m.id,
-      role: "assistant",
-      content: m.content,
-      model: m.model as SupportedChatModelId,
-      mode: m.mode,
-      parts: parts,
-      ...(m.duration != null ? { duration: pretryMs(m.duration * 1000) } : {}),
-      interrupted: m.status === MessageStatus.INTERRUPTED
-    }
-  }
-
-
-  )
-}
 const sessionLocationSchema = z.object({
   session: z.custom<SessionData>((val) => val != null && typeof val === "object" && "id" in val && typeof val.id === "string"),
+  initialPrompt: z.object({
+    message: z.string(),
+    mode: z.custom<ModeType>(),
+    model: z.custom<SupportedChatModelId>(),
+  }).optional(),
 })
 
 
 function ChatMessage({
   msg,
-  streamingParts,
+  isStreaming,
+
 }: {
   msg: Message
-  streamingParts?: ClientMessagePart[]
+  isStreaming: boolean
 }) {
   if (msg.role === "user") {
-    return <UserMessage message={msg.content} mode={msg.mode} />
+    const text = msg.parts.filter((p) => p.type === "text").map((p) => p.text).join("");
+    return <UserMessage message={text} mode={msg.metadata?.mode ?? Mode.BUILD} />
   }
 
-  if (msg.role === "error") {
-    return <ErrorMessage message={msg.content} />
-  }
 
-  const isLive = streamingParts != null;
+
+
   return (
     <BotMessage
-      parts={isLive ? streamingParts : msg.parts}
-      model={msg.model}
-      mode={msg.mode}
-      duration={isLive ? undefined : msg.duration}
-      streaming={isLive}
-      interrupted={isLive ? false : msg.interrupted}
+      parts={toClientParts(msg.parts)}
+      model={msg.metadata?.model ?? "unknown"}
+      mode={msg.metadata?.mode ?? Mode.BUILD}
+      duration={
+        msg.metadata?.durationMs != null
+          ? prettyMs(msg.metadata.durationMs)
+          : undefined
+      }
+      streaming={isStreaming}
     />
   )
 }
@@ -105,24 +71,45 @@ function ChatMessage({
 
 function SessionChats({
   session,
+  initialPrompt,
 }: {
-  session: SessionData
+  session: SessionData,
+  initialPrompt?: {
+    message: string
+    mode: ModeType
+    model: SupportedChatModelId
+  }
 }) {
-  const [initialMessages] = useState(() => mapDbMessages(session.messages));
+  const [initialMessages] = useState(() => session.messages as unknown as Message[])
 
   const { isTopLayer } = useKeyboardLayer();
 
 
 
-  const { messages, streaming, submit, abort, interrupt } = useChat(session.id, initialMessages);
+  const { messages, status, submit, abort, interrupt } = useChat(session.id, initialMessages);
+  const submittedInitialPromptRef = useRef(false);
 
   useEffect(() => {
-    return () => abort()
+    return () => {
+      void abort();
+    }
   }, [abort])
+
+  useEffect(() => {
+    if (!initialPrompt || submittedInitialPromptRef.current || messages.length > 0) {
+      return;
+    }
+    submittedInitialPromptRef.current = true;
+    submit({
+      userText: initialPrompt.message,
+      mode: initialPrompt.mode,
+      model: initialPrompt.model,
+    });
+  }, [initialPrompt, messages.length, submit]);
 
 
   useKeyboard((key) => {
-    if (key.name === "escape" && isTopLayer("base") && streaming.status === "streaming") {
+    if (key.name === "escape" && isTopLayer("base") && status === "streaming") {
       key.preventDefault();
       interrupt();
     }
@@ -130,7 +117,7 @@ function SessionChats({
 
   const handleSubmit = useCallback((
     text: string,
-    mode: Mode,
+    mode: ModeType,
     model: SupportedChatModelId,
   ) => {
     submit({
@@ -140,7 +127,7 @@ function SessionChats({
     });
   }, [submit]);
 
-  const isStreaming = streaming.status === "streaming";
+  const isStreaming = status === "streaming";
 
   return (
     <SessionShell onSubmit={handleSubmit} loading={isStreaming}>
@@ -149,11 +136,7 @@ function SessionChats({
           <ChatMessage
             key={msg.id}
             msg={msg}
-            streamingParts={
-              isStreaming && streaming.messageId === msg.id
-                ? streaming.parts
-                : undefined
-            }
+            isStreaming={status === "streaming"}
           />
         ))
       }
@@ -175,20 +158,20 @@ export function Session() {
   toastRef.current = toast;
   navigateRef.current = navigate;
 
-  const prefetched = useMemo(() => {
+  const locationState = useMemo(() => {
     const parsed = sessionLocationSchema.safeParse(location.state);
-    return parsed.success ? parsed.data.session : null;
+    return parsed.success ? parsed.data : null;
   }, [location.state]);
 
-  const [session, setSession] = useState<SessionData | null>(prefetched);
+  const [session, setSession] = useState<SessionData | null>(locationState?.session ?? null);
 
   useEffect(() => {
     if (id) writeLastSessionId(id);
   }, [id]);
 
   useEffect(() => {
-    if (prefetched) {
-      setSession(prefetched);
+    if (locationState?.session) {
+      setSession(locationState.session);
       return;
     }
 
@@ -231,18 +214,22 @@ export function Session() {
     return () => {
       ignore = true;
     }
-  }, [id, prefetched]);
+  }, [id, locationState]);
 
 
   if (!session) {
     return (
       <SessionShell onSubmit={() => { }} inputDisabled={true}>
-        <LoadingPanel message="Opening session…" />
+        <LoadingPanel message={COPY.loading.session} />
       </SessionShell>
     );
   }
 
   return (
-    <SessionChats key={session.id} session={session} />
+    <SessionChats
+      key={session.id}
+      session={session}
+      initialPrompt={locationState?.initialPrompt}
+    />
   )
 }

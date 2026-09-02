@@ -22,6 +22,16 @@ export type ThemeColors = BaseThemeColors & {
   textGhost: string;
   border: string;
   borderSoft: string;
+  badgeBuildBg: string;
+  badgeBuildText: string;
+  badgePlanBg: string;
+  badgePlanText: string;
+  badgeSuccessBg: string;
+  badgeSuccessText: string;
+  badgeErrorBg: string;
+  badgeErrorText: string;
+  badgeInfoBg: string;
+  badgeInfoText: string;
 };
 
 export type Theme = {
@@ -29,19 +39,57 @@ export type Theme = {
   colors: ThemeColors;
 };
 
+const KLYRO_BADGES = {
+  badgeBuildBg: "#352F28",
+  badgeBuildText: "#D4C4AD",
+  badgePlanBg: "#302A35",
+  badgePlanText: "#C4B4D4",
+  badgeSuccessBg: "#283028",
+  badgeSuccessText: "#A4B894",
+  badgeErrorBg: "#352828",
+  badgeErrorText: "#D4A4A0",
+  badgeInfoBg: "#282E32",
+  badgeInfoText: "#A4B4BC",
+} as const;
+
 function withUiTokens(base: BaseThemeColors): ThemeColors {
   return {
     ...base,
     accent: base.primary,
     accentMuted: base.selection,
-    text: "#E4E4E7",
-    textMuted: "#A1A1AA",
-    textDim: "#71717A",
+    text: "#EDE9E3",
+    textMuted: "#B8B4AE",
+    textDim: "#8E8A84",
     textGhost: base.dimSeparator,
     border: base.thinkingBorder,
     borderSoft: base.dialogSurface,
+    ...KLYRO_BADGES,
   };
 }
+
+const KLYRO_COLORS: ThemeColors = {
+  primary: "#C4B5A0",
+  planMode: "#B0A0BC",
+  selection: "#8A7D6E",
+  thinking: "#B0A0BC",
+  success: "#A4B894",
+  error: "#D4A4A0",
+  info: "#A4B4BC",
+  background: "#121110",
+  surface: "#1C1A18",
+  dialogSurface: "#0E0D0C",
+  thinkingBorder: "#3A3632",
+  dimSeparator: "#5C5650",
+  accent: "#C4B5A0",
+  accentMuted: "#8A7D6E",
+  text: "#EDE9E3",
+  textMuted: "#B8B4AE",
+  textDim: "#8E8A84",
+  textGhost: "#6E6A64",
+  border: "#3A3632",
+  borderSoft: "#242220",
+  ...KLYRO_BADGES,
+};
 
 const CLAUDE_COLORS: ThemeColors = {
   primary: "#D4925E",
@@ -64,6 +112,16 @@ const CLAUDE_COLORS: ThemeColors = {
   textGhost: "#52525B",
   border: "#27272A",
   borderSoft: "#1F1F23",
+  badgeBuildBg: "#3A2E24",
+  badgeBuildText: "#D4925E",
+  badgePlanBg: "#352A24",
+  badgePlanText: "#C07A45",
+  badgeSuccessBg: "#243024",
+  badgeSuccessText: "#7CB87C",
+  badgeErrorBg: "#3A2424",
+  badgeErrorText: "#D4726A",
+  badgeInfoBg: "#2A2824",
+  badgeInfoText: "#D4925E",
 };
 
 const BASE_THEMES: { name: string; colors: BaseThemeColors }[] = [
@@ -750,6 +808,7 @@ const BASE_THEMES: { name: string; colors: BaseThemeColors }[] = [
 ];
 
 export const THEMES: Theme[] = [
+  { name: "Klyro", colors: KLYRO_COLORS },
   { name: "Claude", colors: CLAUDE_COLORS },
   ...BASE_THEMES.map((theme) => ({
     name: theme.name,
@@ -766,7 +825,7 @@ export const toastIcons = {
 } as const;
 
 export const toastLabels = {
-  success: "Success",
-  error: "Error",
-  info: "Notice",
+  success: "Done",
+  error: "Failed",
+  info: "Note",
 } as const;

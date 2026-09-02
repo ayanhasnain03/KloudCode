@@ -6,18 +6,19 @@ import {
 import { InputBar } from "./input-bar";
 import { usePromptConfigActions } from "../providers/prompt-config";
 import { SessionLoadingContext } from "../providers/session-loading";
-import type { Mode } from "@kloud-code/database/enums";
-import type { SupportedChatModelId } from "@kloud-code/shared";
+import type { ModeType, SupportedChatModelId } from "@kloud-code/shared";
+import { BrandMark, Hairline } from "./ui";
 
 type Props = {
   children?: ReactNode;
   onSubmit: (
     text: string,
-    mode: Mode,
+    mode: ModeType,
     model: SupportedChatModelId,
   ) => void;
   inputDisabled?: boolean;
   loading?: boolean;
+  showChrome?: boolean;
 };
 
 const SessionInput = memo(function SessionInput({
@@ -27,8 +28,6 @@ const SessionInput = memo(function SessionInput({
   onSubmit: Props["onSubmit"];
   inputDisabled: boolean;
 }) {
-  // Actions context is stable across Tab — this wrapper (and InputBar's
-  // textarea) must not re-render when mode flips or messages stream.
   const { getMode, getModel } = usePromptConfigActions();
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
@@ -50,8 +49,8 @@ export function SessionShell({
   onSubmit,
   inputDisabled = false,
   loading = false,
+  showChrome = true,
 }: Props) {
-  // No mode subscription here — Tab must not reconcile the message scrollbox.
   return (
     <SessionLoadingContext.Provider value={loading}>
       <box
@@ -59,12 +58,19 @@ export function SessionShell({
         flexGrow={1}
         width="100%"
         height="100%"
-        paddingY={1}
+        paddingY={2}
         paddingX={2}
-        gap={1}
+        gap={2}
       >
+        {showChrome ? (
+          <box flexDirection="column" gap={1} width="100%" flexShrink={0}>
+            <BrandMark size="compact" />
+            <Hairline />
+          </box>
+        ) : null}
+
         <scrollbox flexGrow={1} width="100%" stickyScroll stickyStart="bottom">
-          <box gap={1}>{children}</box>
+          <box gap={2}>{children}</box>
         </scrollbox>
         <SessionInput onSubmit={onSubmit} inputDisabled={inputDisabled} />
       </box>

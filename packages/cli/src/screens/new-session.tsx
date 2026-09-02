@@ -13,18 +13,20 @@ import { getErrorMessage } from "../lib/http-errors";
 import { writeLastSessionId } from "../lib/last-session";
 import { usePromptConfigActions } from "../providers/prompt-config";
 import { LoadingPanel } from "../components/spinner";
+import { Mode, modeSchema } from "@kloud-code/shared";
+import { COPY } from "../lib/brand";
 
 
 
 const newSessionSchema = z.object({
   message: z.string(),
-  mode: z.string().default("BUILD"),
+  mode: modeSchema.default(Mode.BUILD),
 })
 
 
 
 export function NewSession() {
-  const { getMode, getModel } = usePromptConfigActions();
+  const { getModel } = usePromptConfigActions();
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
@@ -56,14 +58,6 @@ export function NewSession() {
         const res = await apiClient.sessions.$post({
           json: {
             title: state.message.slice(0, 100),
-            cwd: process.cwd(),
-            initialMessage: {
-              role: "USER",
-              content: state.message,
-              // Prefer live ref (Tab may have toggled without React state sync).
-              mode: getMode(),
-              model: getModel(),
-            }
           }
         })
         if (ignore) return;
@@ -73,28 +67,38 @@ export function NewSession() {
         }
         const session = await res.json();
         writeLastSessionId(session.id);
-        navigate(`/sessions/${session.id}`, { replace: true, state: { session } });
+        navigate(`/sessions/${session.id}`, {
+          replace: true,
+          state: {
+            session,
+            initialPrompt: {
+              message: state.message,
+              mode: state.mode,
+              model: getModel(),
+            },
+          },
+        });
       } catch (error) {
         if (ignore) return;
         toast.show({
           variant: "error",
           message: error instanceof Error ? error.message : "An unexpected error occurred",
         });
-        navigate("/", { replace: true });
+        navigate("/", { replace: true, state: { initialPrompt: state.message } });
       }
     }
     createSession();
     return () => {
       ignore = true;
     }
-  }, [state, toast, navigate, getMode, getModel]);
+  }, [state, toast, navigate]);
 
   if (!state) return null;
 
   return (
     <SessionShell onSubmit={() => { }} inputDisabled={false} loading={true}>
       <UserMessage message={state.message} mode={state.mode} />
-      <LoadingPanel message="Starting session…" variant="orbit" />
+      <LoadingPanel message={COPY.loading.starting} variant="orbit" />
     </SessionShell>
   )
 

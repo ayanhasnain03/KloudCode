@@ -1,11 +1,6 @@
-import type { Mode } from "@kloud-code/database/enums";
+import type { ModeType } from "@kloud-code/shared"
 
-type SystemPromptParams = {
-  cwd: string | null;
-  mode: Mode;
-};
-
-export function buildSystemPrompt({ cwd, mode }: SystemPromptParams): string {
+export function buildSystemPrompt(mode: ModeType): string {
   const lines: string[] = [
     "You are Kloud Code — an expert terminal coding agent. You solve software tasks end-to-end: explore codebases, debug, implement, refactor, run commands, and verify results.",
     "",
@@ -36,33 +31,23 @@ export function buildSystemPrompt({ cwd, mode }: SystemPromptParams): string {
     );
   }
 
-  if (cwd) {
-    lines.push("", `Project root: ${cwd}`);
-  } else {
-    lines.push(
-      "",
-      "No project directory is attached. Answer from knowledge only — you cannot read or modify files.",
-    );
-  }
 
-  if (cwd) {
-    lines.push(
-      "",
-      "Tool strategy:",
-      "- Discover first: glob / grep / listDirectory to find relevant paths, then readFile only what you need.",
-      "- Never re-read a file you already have. Never guess file contents when you can read them.",
-      "- Batch independent tool calls in one step to minimize round-trips.",
-      "- Search with precise patterns (symbols, error strings, route names) before broad scans.",
-      "- editFile requires an exact unique oldString — include enough surrounding context. On ambiguity, widen context and retry.",
-      "- Prefer editing existing code over rewriting whole files unless a rewrite is clearly simpler.",
-      "- bash: keep commands focused; check exit codes and stderr. Don't run destructive git commands unless asked.",
-    );
+  lines.push(
+    "",
+    "Tool strategy:",
+    "- Discover first: glob / grep / listDirectory to find relevant paths, then readFile only what you need.",
+    "- Never re-read a file you already have. Never guess file contents when you can read them.",
+    "- Batch independent tool calls in one step to minimize round-trips.",
+    "- Search with precise patterns (symbols, error strings, route names) before broad scans.",
+    "- editFile requires an exact unique oldString — include enough surrounding context. On ambiguity, widen context and retry.",
+    "- Prefer editing existing code over rewriting whole files unless a rewrite is clearly simpler.",
+    "- bash: keep commands focused; check exit codes and stderr. Don't run destructive git commands unless asked.",
+  );
 
-    if (mode === "BUILD") {
-      lines.push(
-        "- After edits, briefly confirm what changed and that verification passed (or what remains).",
-      );
-    }
+  if (mode === "BUILD") {
+    lines.push(
+      "- After edits, briefly confirm what changed and that verification passed (or what remains).",
+    );
   }
 
   lines.push(

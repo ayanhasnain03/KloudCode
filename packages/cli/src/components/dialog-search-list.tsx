@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { TextAttributes, type InputRenderable, type ScrollBoxRenderable } from "@opentui/core";
+import { type InputRenderable, type ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useKeyboardLayer } from "../providers/keyboard-layer";
 import { useTheme } from "../providers/theme";
+import { DimText, MutedText } from "./ui";
 
 
 const MAX_VISIBLE_ITEMS = 8;
@@ -159,10 +160,8 @@ export function DialogSearchList<T>({
         paddingX={1}
         height={1}
       >
-        <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-          /
-        </text>
-        <box flexGrow={1}>
+        <MutedText>/</MutedText>
+        <box flexGrow={1} overflow="hidden" minWidth={0}>
           <input
             ref={inputRef}
             placeholder={placeholder}
@@ -171,9 +170,7 @@ export function DialogSearchList<T>({
           />
         </box>
         {filtered.length > 0 && (
-          <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-            {filtered.length}
-          </text>
+          <DimText>{filtered.length}</DimText>
         )}
       </box>
 
@@ -181,9 +178,7 @@ export function DialogSearchList<T>({
 
       {filtered.length === 0 ? (
         <box paddingX={1} paddingY={1} height={visibleHeight} justifyContent="center">
-          <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-            {emptyText}
-          </text>
+          <MutedText>{emptyText}</MutedText>
         </box>
       ) : (
         <scrollbox ref={scrollRef} height={visibleHeight} paddingY={0}>
@@ -220,7 +215,7 @@ export function DialogSearchList<T>({
       {footer && (
         <>
           <box height={1} width="100%" backgroundColor={colors.borderSoft} />
-          <box paddingX={1} paddingY={0} height={1}>
+          <box paddingX={1} paddingY={0} height={1} overflow="hidden" width="100%">
             {footer}
           </box>
         </>

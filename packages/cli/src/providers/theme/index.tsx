@@ -6,8 +6,9 @@ import { join } from "node:path";
 
 import type { ReactNode } from "react";
 import { DEFAULT_THEME, type ThemeColors, THEMES, type Theme } from "../../theme";
+import { BRAND } from "../../lib/brand";
 
-const CONFIG_DIR = join(homedir(), ".kloud-code");
+const CONFIG_DIR = join(homedir(), BRAND.configDir);
 const THEME_PREFERENCE_PATH = join(CONFIG_DIR, "preference.json");
 
 

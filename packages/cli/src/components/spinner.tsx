@@ -1,7 +1,6 @@
 import "opentui-spinner/react";
 import type { ColorGenerator } from "opentui-spinner";
 import { useMemo } from "react";
-import { TextAttributes } from "@opentui/core";
 import { useTheme } from "../providers/theme";
 import type { ThemeColors } from "../theme";
 
@@ -79,9 +78,7 @@ export function LoadingPanel({
       width="100%"
     >
       <Spinner active />
-      <text attributes={TextAttributes.DIM} fg={colors.textMuted}>
-        {message}
-      </text>
+      <text fg={colors.textMuted}>{message}</text>
     </box>
   );
 }

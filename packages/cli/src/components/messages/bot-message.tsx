@@ -3,14 +3,17 @@ import { useTerminalDimensions } from "@opentui/react";
 import { useTheme } from "../../providers/theme";
 import { TextAttributes } from "@opentui/core";
 import type { ClientMessagePart, ClientToolCallPart } from "../../hooks/use-chat";
-import { Mode } from "@kloud-code/database/enums";
+import { Mode, type ModeType } from "@kloud-code/shared";
 import type { ThemeColors } from "../../theme";
 import { Spinner } from "../spinner";
+import { Hairline, MessageRail, MetaCaption, MutedText, PastelBadge } from "../ui";
+import { BRAND, COPY, getModeBadge } from "../../lib/brand";
+import { formatToolLines, isToolGroupActive } from "../../lib/tool-format";
 
 type Props = {
   parts: ClientMessagePart[];
   model: string;
-  mode: Mode;
+  mode: ModeType;
   duration?: string;
   streaming?: boolean;
   interrupted?: boolean;
@@ -22,47 +25,6 @@ type PartGroup = {
   key: string;
 };
 
-function formatToolName(name: string): string {
-  return name
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/^./, (str) => str.toUpperCase());
-}
-
-function formatToolArgs(tc: ClientToolCallPart, maxLen = 48): string {
-  const values = Object.values(tc.args)
-    .map((v) => {
-      if (typeof v === "string") return v;
-      if (typeof v === "number" || typeof v === "boolean") return String(v);
-      try {
-        return JSON.stringify(v);
-      } catch {
-        return String(v);
-      }
-    })
-    .filter((v) => v.length > 0);
-
-  if (values.length === 0) return "";
-
-  const joined = values.join(" ");
-  if (joined.length <= maxLen) return joined;
-  return `${joined.slice(0, maxLen - 1)}…`;
-}
-
-function truncateResult(result: string, maxLen = 72): string {
-  // Strip ANSI/control chars — they can corrupt OpenTUI layout.
-  const cleaned = result
-    .replace(/\u001b\[[0-9;]*m/g, "")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-  const oneLine = cleaned.replace(/\s+/g, " ").trim();
-  if (oneLine.length <= maxLen) return oneLine;
-  return `${oneLine.slice(0, maxLen - 1)}…`;
-}
-
-/**
- * Merge consecutive same-type parts. Tool calls are merged into ONE group so
- * we render a single stable ToolsBlock instead of mounting a new row per bash
- * call (that mount churn segfaults OpenTUI during long installs).
- */
 function groupConsecutiveParts(parts: ClientMessagePart[]): PartGroup[] {
   const groups: PartGroup[] = [];
 
@@ -113,23 +75,23 @@ function ReasoningBlock({
   if (!trimmed && !streaming) return null;
 
   return (
-    <box flexDirection="column" gap={0}>
-      <box flexDirection="row" gap={1} alignItems="center">
-        <text fg={colors.thinking}>✦</text>
-        <text fg={colors.thinking} attributes={TextAttributes.BOLD}>
-          {streaming ? "Thinking" : "Thought"}
+    <box flexDirection="column" gap={1}>
+      <PastelBadge
+        label={streaming ? COPY.bot.reasoningActive : COPY.bot.reasoningDone}
+        tone="info"
+      />
+      <box paddingLeft={1}>
+        <text fg={colors.textMuted} wrapMode="word" width="100%">
+          {trimmed || " "}
         </text>
       </box>
-      <text fg={colors.textMuted} wrapMode="word" width="100%">
-        {trimmed || " "}
-      </text>
     </box>
   );
 }
 
 /**
  * One stable box + one text node. Content updates in place — never mounts a
- * new row per tool (bash/npm/shadcn), which is what crashed OpenTUI before.
+ * new row per tool call, which crashes OpenTUI during long tool runs.
  */
 function ToolsBlock({
   tools,
@@ -138,23 +100,30 @@ function ToolsBlock({
   tools: ClientToolCallPart[];
   colors: ThemeColors;
 }) {
-  const lines = tools
-    .map((tc) => {
-      const mark = tc.status === "calling" ? "◉" : "✓";
-      const args = formatToolArgs(tc);
-      const head = `${mark} ${formatToolName(tc.name)}${args ? `  ${args}` : ""}`;
-      if (tc.status === "done" && tc.result) {
-        return `${head}\n   ↳ ${truncateResult(tc.result)}`;
-      }
-      return head;
-    })
-    .join("\n");
+  const active = isToolGroupActive(tools);
+  const body = formatToolLines(tools);
 
   return (
-    <box flexDirection="column" gap={0}>
-      <text fg={colors.textMuted} wrapMode="word" width="100%">
-        {lines || " "}
-      </text>
+    <box flexDirection="column" gap={1}>
+      <box flexDirection="row" gap={1} alignItems="center">
+        {active ? <Spinner active /> : null}
+        <PastelBadge
+          label={active ? COPY.bot.toolsRunning : COPY.bot.toolsDone}
+          tone={active ? "info" : "success"}
+        />
+      </box>
+      <box
+        paddingLeft={1}
+        border
+        borderStyle="single"
+        borderColor={colors.borderSoft}
+        paddingX={1}
+        paddingY={0}
+      >
+        <text fg={colors.textMuted} wrapMode="word" width="100%">
+          {body || " "}
+        </text>
+      </box>
     </box>
   );
 }
@@ -170,7 +139,8 @@ function TextBlock({
   interrupted: boolean;
   colors: ThemeColors;
 }) {
-  if (!text && !showCursor) return null;
+  const cleaned = text.replace(/\n{3,}/g, "\n\n");
+  if (!cleaned && !showCursor) return null;
 
   return (
     <text
@@ -178,7 +148,7 @@ function TextBlock({
       wrapMode="word"
       width="100%"
     >
-      {text}
+      {cleaned}
       {showCursor ? "▋" : ""}
     </text>
   );
@@ -196,15 +166,13 @@ export function BotMessage({
   const { colors } = useTheme();
 
   const boxWidth = Math.min(Math.max(width - 16, 52), 76);
-  const modeColor = mode === Mode.BUILD ? colors.primary : colors.planMode;
-  const markColor = interrupted ? colors.error : colors.primary;
+  const isBuild = mode === Mode.BUILD;
 
   const hasText = parts.some((p) => p.type === "text" && p.text.length > 0);
   const hasParts = parts.length > 0;
   const isEmptyStreaming = streaming && !hasParts;
   const isEmptyInterrupted = interrupted && !hasParts;
 
-  // Prefer a static cursor while tools dominate to cut scrollbox churn.
   const hasCallingTool = parts.some(
     (p) => p.type === "tool-call" && p.status === "calling",
   );
@@ -219,48 +187,60 @@ export function BotMessage({
   })();
 
   const statusLabel = interrupted
-    ? "Interrupted"
+    ? COPY.bot.interrupted
     : streaming
-      ? "Streaming"
-      : duration
-        ? duration
-        : null;
+      ? hasCallingTool
+        ? COPY.bot.toolsRunning
+        : COPY.bot.live
+      : duration ?? null;
 
   return (
     <box flexDirection="row" gap={1} width={boxWidth}>
-      <text fg={markColor} attributes={TextAttributes.BOLD}>
-        {interrupted ? "◼" : streaming ? "✧" : "✦"}
-      </text>
+      <MessageRail color={interrupted ? colors.error : colors.info} />
 
-      <box flexDirection="column" flexGrow={1} gap={1}>
+      <box flexDirection="column" flexGrow={1} gap={2}>
         <box
           flexDirection="row"
           justifyContent="space-between"
           alignItems="center"
           width="100%"
+          gap={1}
+          overflow="hidden"
         >
-          <box flexDirection="row" gap={1} alignItems="center">
+          <box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
             <text fg={colors.text} attributes={TextAttributes.BOLD}>
-              {model}
+              {BRAND.assistant}
             </text>
-            <text fg={colors.textMuted}>·</text>
-            <text fg={modeColor} attributes={TextAttributes.BOLD}>
-              {interrupted ? "Interrupted" : mode === Mode.BUILD ? "Build" : "Plan"}
-            </text>
+            <PastelBadge
+              label={interrupted ? "stopped" : getModeBadge(mode)}
+              tone={
+                interrupted ? "error" : isBuild ? "build" : "plan"
+              }
+            />
           </box>
 
-          {statusLabel && !interrupted ? (
-            <text fg={colors.textMuted}>{statusLabel}</text>
-          ) : null}
+          <box
+            flexDirection="row"
+            gap={1}
+            alignItems="center"
+            flexShrink={1}
+            overflow="hidden"
+            minWidth={0}
+            justifyContent="flex-end"
+          >
+            {statusLabel ? <MetaCaption>{statusLabel}</MetaCaption> : null}
+            {statusLabel ? <text fg={colors.textDim}>·</text> : null}
+            <MetaCaption>{model}</MetaCaption>
+          </box>
         </box>
 
         {isEmptyStreaming ? (
           <box flexDirection="row" gap={1} alignItems="center">
             <Spinner active />
-            <text fg={colors.textMuted}>Working…</text>
+            <MutedText>{COPY.loading.thinking}</MutedText>
           </box>
         ) : isEmptyInterrupted ? (
-          <text fg={colors.textMuted}>No response generated</text>
+          <MutedText>{COPY.bot.empty}</MutedText>
         ) : (
           groups.map((group, groupIndex) => {
             if (group.type === "reasoning") {
@@ -304,27 +284,28 @@ export function BotMessage({
               cursorVisible &&
               groupIndex === lastTextGroupIndex;
 
+            const showDivider =
+              groupIndex > 0 &&
+              groups[groupIndex - 1]?.type !== "text";
+
             return (
-              <TextBlock
-                key={group.key}
-                text={text}
-                showCursor={showCursor}
-                interrupted={interrupted}
-                colors={colors}
-              />
+              <box key={group.key} flexDirection="column" gap={1}>
+                {showDivider ? <Hairline /> : null}
+                <TextBlock
+                  text={text}
+                  showCursor={showCursor}
+                  interrupted={interrupted}
+                  colors={colors}
+                />
+              </box>
             );
           })
         )}
 
-        <box
-          flexDirection="row"
-          gap={1}
-          alignItems="center"
-          height={interrupted && hasParts ? 1 : 0}
-        >
-          <text fg={colors.error}>
-            {interrupted && hasParts ? "Stopped before completion" : " "}
-          </text>
+        <box height={interrupted && hasParts ? 1 : 0}>
+          <MutedText>
+            {interrupted && hasParts ? COPY.bot.interrupted : " "}
+          </MutedText>
         </box>
       </box>
     </box>

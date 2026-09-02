@@ -7,11 +7,13 @@ import { clearLastSessionId } from "../../lib/last-session";
 import { performLogin } from "../../lib/oauth";
 import { clearAuth, isLoggedIn } from "../../lib/auth";
 import { onUpgradeCheckout, onBillingPortal } from "../../lib/upgrade";
+import { BRAND, COPY } from "../../lib/brand";
+
 export const COMMANDS: Command[] = [
   {
     name: "new",
     value: "/new",
-    description: "Start a new conversation",
+    description: "Start a fresh session with Klyro",
     action: (ctx) => {
       clearLastSessionId();
       ctx.navigate("/");
@@ -19,32 +21,51 @@ export const COMMANDS: Command[] = [
   },
 
   {
-    name: "histories",
-    value: "/history",
-    description: "Browse and continue previous conversations",
+    name: "sessions",
+    value: "/sessions",
+    description: "Browse and reopen past sessions",
     action: (ctx) => {
       if (!isLoggedIn()) {
-        ctx.toast.error("Please login to view your history");
+        ctx.toast.error("Sign in to view your session history");
         return;
       }
       ctx.dialog.open({
-        title: "Conversation History",
-        description: "Open a previous conversation or search your history",
+        title: COPY.dialog.sessionsTitle,
+        description: COPY.dialog.sessionsDescription,
         children: <SessionDialog />,
-        hints: "↑↓ Navigate • Enter Open • / Search • Esc Close",
+        hints: COPY.command.searchHints,
         width: 72,
       });
     },
   },
 
   {
-    name: "agents",
-    value: "/agents",
-    description: "Choose an AI agent for your task",
+    name: "history",
+    value: "/history",
+    description: "Browse and reopen past sessions",
+    action: (ctx) => {
+      if (!isLoggedIn()) {
+        ctx.toast.error("Sign in to view your session history");
+        return;
+      }
+      ctx.dialog.open({
+        title: COPY.dialog.sessionsTitle,
+        description: COPY.dialog.sessionsDescription,
+        children: <SessionDialog />,
+        hints: COPY.command.searchHints,
+        width: 72,
+      });
+    },
+  },
+
+  {
+    name: "workflow",
+    value: "/workflow",
+    description: "Switch between Build and Plan modes",
     action: (ctx) => {
       ctx.dialog.open({
-        title: "Select Agent",
-        description: "Choose the AI agent that best matches your workflow",
+        title: COPY.dialog.workflowTitle,
+        description: COPY.dialog.workflowDescription,
         children: (
           <AgentsDialogContent
             currentMode={ctx.mode}
@@ -56,13 +77,50 @@ export const COMMANDS: Command[] = [
   },
 
   {
-    name: "models",
-    value: "/models",
-    description: "Switch the AI model",
+    name: "agents",
+    value: "/agents",
+    description: "Switch between Build and Plan modes",
     action: (ctx) => {
       ctx.dialog.open({
-        title: "Select Model",
-        description: "Choose the language model for this conversation",
+        title: COPY.dialog.workflowTitle,
+        description: COPY.dialog.workflowDescription,
+        children: (
+          <AgentsDialogContent
+            currentMode={ctx.mode}
+            onSelect={ctx.setMode}
+          />
+        ),
+      });
+    },
+  },
+
+  {
+    name: "model",
+    value: "/model",
+    description: "Change the model Klyro uses",
+    action: (ctx) => {
+      ctx.dialog.open({
+        title: COPY.dialog.modelTitle,
+        description: COPY.dialog.modelDescription,
+        children: (
+          <ModelsDialogContent
+            models={SUPPORTED_CHAT_MODELS.map((model) => model.id)}
+            onSelect={ctx.setModel}
+          />
+        ),
+        width: 44,
+      });
+    },
+  },
+
+  {
+    name: "models",
+    value: "/models",
+    description: "Change the model Klyro uses",
+    action: (ctx) => {
+      ctx.dialog.open({
+        title: COPY.dialog.modelTitle,
+        description: COPY.dialog.modelDescription,
         children: (
           <ModelsDialogContent
             models={SUPPORTED_CHAT_MODELS.map((model) => model.id)}
@@ -77,11 +135,11 @@ export const COMMANDS: Command[] = [
   {
     name: "theme",
     value: "/theme",
-    description: "Customize the application's appearance",
+    description: "Adjust colors and appearance",
     action: (ctx) => {
       ctx.dialog.open({
-        title: "Appearance",
-        description: "Choose the theme and personalise the interface",
+        title: COPY.dialog.themeTitle,
+        description: COPY.dialog.themeDescription,
         children: <ThemeDialogContent />,
         width: 44,
       });
@@ -91,16 +149,16 @@ export const COMMANDS: Command[] = [
   {
     name: "login",
     value: "/login",
-    description: "Sign in to sync conversations and settings",
+    description: "Sign in to sync sessions and settings",
     action: async (ctx) => {
       try {
         await performLogin();
         clearLastSessionId();
-        ctx.toast.success("Login successful");
+        ctx.toast.success("Signed in to Klyro");
         ctx.navigate("/");
       } catch (error) {
-        const message = error instanceof Error ? error.message : "An unknown error occurred";
-        ctx.toast.error(`Login failed: ${message}`);
+        const message = error instanceof Error ? error.message : "Sign in failed";
+        ctx.toast.error(message);
       }
     },
   },
@@ -112,7 +170,7 @@ export const COMMANDS: Command[] = [
     action: (ctx) => {
       clearAuth();
       clearLastSessionId();
-      ctx.toast.success("Logged out successfully");
+      ctx.toast.success("Signed out");
       ctx.navigate("/");
     },
   },
@@ -120,19 +178,19 @@ export const COMMANDS: Command[] = [
   {
     name: "upgrade",
     value: "/upgrade",
-    description: "Upgrade your plan for higher limits",
+    description: "Upgrade for higher usage limits",
     action: async (ctx) => {
       if (!isLoggedIn()) {
-        ctx.toast.error("Unauthorized. Please login to continue.");
+        ctx.toast.error("Sign in to upgrade your plan");
         return;
       }
-      ctx.toast.info("Redirecting to checkout...");
+      ctx.toast.info("Opening checkout…");
       try {
         await onUpgradeCheckout();
-        ctx.toast.success("Redirected to checkout. Please complete the payment to upgrade your plan.");
+        ctx.toast.success("Checkout opened in your browser");
       } catch (error) {
-        const message = error instanceof Error ? error.message : "An unknown error occurred";
-        ctx.toast.error(`Upgrade failed: ${message}. Please try again.`);
+        const message = error instanceof Error ? error.message : "Checkout failed";
+        ctx.toast.error(message);
       }
     },
   },
@@ -140,27 +198,36 @@ export const COMMANDS: Command[] = [
   {
     name: "usage",
     value: "/usage",
-    description: "View your usage and billing details",
+    description: "View usage and billing",
     action: async (ctx) => {
       if (!isLoggedIn()) {
-        ctx.toast.error("Unauthorized. Please login to continue.");
+        ctx.toast.error("Sign in to view billing");
         return;
       }
-      ctx.toast.info("Redirecting to billing portal...");
+      ctx.toast.info("Opening billing portal…");
       try {
         await onBillingPortal();
-        ctx.toast.success("Redirected to billing portal. Please view your usage and billing details.");
+        ctx.toast.success("Billing portal opened in your browser");
       } catch (error) {
-        const message = error instanceof Error ? error.message : "An unknown error occurred";
-        ctx.toast.error(`Billing portal failed: ${message}. Please try again.`);
+        const message = error instanceof Error ? error.message : "Billing portal failed";
+        ctx.toast.error(message);
       }
+    },
+  },
+
+  {
+    name: "quit",
+    value: "/quit",
+    description: `Exit ${BRAND.name}`,
+    action: (ctx: CommandContext) => {
+      ctx.exit();
     },
   },
 
   {
     name: "exit",
     value: "/exit",
-    description: "Close Kloud Code",
+    description: `Exit ${BRAND.name}`,
     action: (ctx: CommandContext) => {
       ctx.exit();
     },
