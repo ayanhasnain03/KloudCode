@@ -4,6 +4,7 @@ import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { getFilteredCommands } from "./filter-commands";
 import { COMMANDS } from "./commands";
 import { useTheme } from "../../providers/theme";
+import { ClipText, MutedText } from "../ui";
 
 const MAX_VISIBLE_COMMANDS = 8;
 
@@ -30,13 +31,13 @@ export function CommandMenu({
   const { colors } = useTheme();
   const filtered = getFilteredCommands(query);
 
-  // Explicit heights only — OpenTUI does not reliably expand after height={0}
-  // if the open state uses `undefined` instead of a concrete size.
+  
+  
   const listHeight =
     filtered.length === 0
       ? 2
       : Math.min(filtered.length, MAX_VISIBLE_COMMANDS);
-  // +2 for border/padding chrome when open
+  
   const chrome = open ? 2 : 0;
   const visibleHeight = open ? listHeight + chrome : 0;
 
@@ -55,12 +56,8 @@ export function CommandMenu({
         <scrollbox ref={scrollRef} height={listHeight}>
           {filtered.length === 0 ? (
             <box flexDirection="column" height={2} justifyContent="center" paddingX={1}>
-              <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-                No matching commands
-              </text>
-              <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-                Type / to browse commands
-              </text>
+              <MutedText>No commands match</MutedText>
+              <MutedText>Type / to open the palette</MutedText>
             </box>
           ) : (
             filtered.map((cmd, i) => {
@@ -91,15 +88,7 @@ export function CommandMenu({
                       /{cmd.name}
                     </text>
                   </box>
-                  <box flexGrow={1} overflow="hidden" flexShrink={1}>
-                    <text
-                      selectable={false}
-                      attributes={TextAttributes.DIM}
-                      fg={colors.textMuted}
-                    >
-                      {cmd.description}
-                    </text>
-                  </box>
+                  <ClipText tone="muted">{cmd.description}</ClipText>
                 </box>
               );
             })

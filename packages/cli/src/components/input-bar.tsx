@@ -21,6 +21,8 @@ import { useDialog } from "../providers/dialog";
 import { useTheme } from "../providers/theme";
 import { useNavigate } from "react-router";
 import { usePromptConfigActions } from "../providers/prompt-config";
+import { COPY } from "../lib/brand";
+import { ClipText, MutedText } from "./ui";
 
 type Props = {
   onSubmit: (text: string) => void;
@@ -203,7 +205,7 @@ function getMentionCandidates(query: string): MentionCandidate[] {
     return directMatches;
   }
 
-  // No direct hit — walk the tree for basename prefix matches.
+  
   const fallbackMatches: MentionCandidate[] = [];
 
   const visit = (
@@ -268,7 +270,7 @@ function FileMentionMenu({
     candidates.length === 0
       ? 2
       : Math.min(candidates.length, MAX_VISIBLE_MENTIONS);
-  // Explicit heights only — OpenTUI does not reliably expand after height={0}.
+  
   const chrome = open ? 2 : 0;
   const visibleHeight = open ? listHeight + chrome : 0;
 
@@ -292,12 +294,8 @@ function FileMentionMenu({
         <scrollbox ref={scrollRef} height={listHeight}>
           {candidates.length === 0 ? (
             <box flexDirection="column" height={2} justifyContent="center" paddingX={1}>
-              <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-                No matching files or folders
-              </text>
-              <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-                Type @ to browse files
-              </text>
+              <MutedText>No files match</MutedText>
+              <MutedText>Type @ to attach a file</MutedText>
             </box>
           ) : (
             candidates.map((candidate, index) => {
@@ -318,23 +316,18 @@ function FileMentionMenu({
                     onExecute(index);
                   }}
                 >
-                  <box flexGrow={1} flexShrink={1} overflow="hidden">
-                    <text
-                      selectable={false}
-                      attributes={isSelected ? TextAttributes.BOLD : undefined}
-                      fg={isSelected ? colors.primary : colors.text}
+                  <box flexGrow={1} flexShrink={1} overflow="hidden" minWidth={0}>
+                    <ClipText
+                      tone={isSelected ? "body" : "muted"}
+                      bold={isSelected}
                     >
                       {candidate.path}
-                    </text>
+                    </ClipText>
                   </box>
-                  <box width={8} alignItems="flex-end" flexShrink={0}>
-                    <text
-                      selectable={false}
-                      attributes={TextAttributes.DIM}
-                      fg={isSelected ? colors.textMuted : colors.textGhost}
-                    >
-                      {candidate.kind === "directory" ? "Folder" : "File"}
-                    </text>
+                  <box width={7} alignItems="flex-end" flexShrink={0}>
+                    <MutedText>
+                      {candidate.kind === "directory" ? "dir" : "file"}
+                    </MutedText>
                   </box>
                 </box>
               );
@@ -482,8 +475,8 @@ export function InputBar({
 
       if (command.action) {
         command.action({
-          // Tearing the renderer down inside a key handler kills the process
-          // mid-commit, so let the current frame finish first.
+          
+          
           exit: () => setTimeout(() => renderer.destroy(), 0),
           toast,
           dialog,
@@ -536,8 +529,8 @@ export function InputBar({
 
     textarea.replaceText(nextText);
     textarea.cursorOffset = mention.start + insertion.length + 1;
-    // Content-change events can lag behind replaceText; sync from the
-    // values we just wrote so the menu updates immediately.
+    
+    
     syncMentionMenu(nextText, mention.start + insertion.length + 1);
   }, [syncMentionMenu]);
 
@@ -721,9 +714,9 @@ export function InputBar({
                 || isTopLayer("command")
                 || isTopLayer("mention"))
             }
-            placeholder="Ask anything..."
+            placeholder={COPY.inputPlaceholder}
             keyBindings={TEXTAREA_KEY_BINDINGS}
-            placeholderColor={colors.textGhost}
+            placeholderColor={colors.textDim}
             textColor={colors.text}
             backgroundColor={colors.surface}
             focusedTextColor={colors.text}

@@ -1,0 +1,10 @@
+export const MAX_FILE_CHARS = 200_000;
+export const MAX_READ_LINES = 2_000;
+export const MAX_RESULTS = 200;
+export const MAX_MATCHES = 50;
+export const MAX_OUTPUT_CHARS = 20_000;
+export const DEFAULT_TIMEOUT_MS = 30_000;
+export const MAX_TIMEOUT_MS = 120_000;
+export const MAX_AGENT_TOOL_ROUNDS = 80;
+export const MAX_CONSECUTIVE_TOOL_FAILURES = 8;
+export const MAX_VERIFY_FAILURES_PER_TURN = 3;

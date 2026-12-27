@@ -9,12 +9,10 @@ import {
 
 import type { ReactNode } from "react";
 
-import { TextAttributes } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/react";
 import type { ToastOptions, ToastVariant } from "../types";
 
 import { DEFAULT_DURATION, VARIANT_DURATION } from "../types";
-import { toastIcons } from "../../theme";
 import { useTheme } from "../theme";
 
 export type ToastContextValue = {
@@ -104,13 +102,12 @@ function Toast({ currentToast }: ToastProps) {
   const isOpen = currentToast !== null;
   const variant: ToastVariant = currentToast?.variant ?? "info";
   const accent = colors[variant];
-  const icon = toastIcons[variant];
   const message = currentToast?.title
     ? `${currentToast.title} — ${currentToast.message}`
     : (currentToast?.message ?? "");
 
-  // Compact single-line toast; fixed size avoids OpenTUI expand-after-0 bugs.
-  const toastWidth = Math.max(28, Math.min(48, width - 8));
+  
+  const toastWidth = Math.max(36, Math.min(72, width - 6));
   const toastHeight = 3;
 
   return (
@@ -136,12 +133,10 @@ function Toast({ currentToast }: ToastProps) {
           borderStyle="rounded"
           borderColor={colors.borderSoft}
         >
-          <text fg={accent} attributes={TextAttributes.BOLD}>
-            {icon}
-          </text>
+          <box width={1} height="100%" backgroundColor={accent} flexShrink={0} />
           <text fg={colors.textMuted} wrapMode="none">
-            {message.length > toastWidth - 6
-              ? `${message.slice(0, toastWidth - 9)}…`
+            {message.length > toastWidth - 8
+              ? `${message.slice(0, toastWidth - 11)}…`
               : message}
           </text>
         </box>

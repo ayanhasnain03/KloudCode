@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef } from "react"
-import { TextAttributes } from "@opentui/core"
-import { useDialog } from "../../providers/dialog"
-import { useTheme } from "../../providers/theme"
-import { DialogSearchList } from "../dialog-search-list"
-import { THEMES, type Theme } from "../../theme"
+import { useCallback, useEffect, useRef } from "react";
+import { TextAttributes } from "@opentui/core";
+import { useDialog } from "../../providers/dialog";
+import { useTheme } from "../../providers/theme";
+import { DialogSearchList } from "../dialog-search-list";
+import { THEMES, type Theme } from "../../theme";
+import { COPY } from "../../lib/brand";
+import { DimText, MutedText } from "../ui";
 
 function normalize(value: string): string {
   return value.toLowerCase().replace(/[\s-]/g, "");
@@ -73,7 +75,7 @@ export const ThemeDialogContent = () => {
                     ? theme.colors.primary
                     : isActive
                       ? colors.primary
-                      : colors.textGhost
+                      : colors.textDim
                 }
               >
                 {isSelected ? "›" : isActive ? "●" : "·"}
@@ -89,21 +91,15 @@ export const ThemeDialogContent = () => {
 
             {isActive && !isSelected && (
               <box flexShrink={0}>
-                <text
-                  selectable={false}
-                  fg={colors.textGhost}
-                  attributes={TextAttributes.DIM}
-                >
-                  current
-                </text>
+                <MutedText>active</MutedText>
               </box>
             )}
           </box>
         );
       }}
       getKey={(theme) => theme.name}
-      placeholder="Find a theme…"
-      emptyText="Nothing matches"
+      placeholder="Search themes…"
+      emptyText="No themes match"
       footer={
         <box
           flexDirection="row"
@@ -111,16 +107,16 @@ export const ThemeDialogContent = () => {
           justifyContent="space-between"
           width="100%"
           gap={1}
+          overflow="hidden"
         >
-          <text
-            attributes={isPreviewing ? undefined : TextAttributes.DIM}
-            fg={isPreviewing ? colors.primary : colors.textGhost}
-          >
-            {isPreviewing ? currentTheme.name : savedThemeName}
-          </text>
-          <text attributes={TextAttributes.DIM} fg={colors.textGhost}>
-            {isPreviewing ? "enter select · esc close" : "↑↓ navigate"}
-          </text>
+          <box flexGrow={1} flexShrink={1} overflow="hidden" minWidth={0}>
+            <text fg={colors.textMuted} wrapMode="none" width="100%">
+              {isPreviewing ? currentTheme.name : savedThemeName}
+            </text>
+          </box>
+          <box flexShrink={0}>
+            <DimText>{COPY.command.dialogHints}</DimText>
+          </box>
         </box>
       }
     />

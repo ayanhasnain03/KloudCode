@@ -12,7 +12,9 @@ type AuthData = {
   token: string;
 }
 
-const AUTH_DIR = join(homedir(), ".kloud-code")
+import { BRAND } from "./brand";
+
+const AUTH_DIR = join(homedir(), BRAND.configDir);
 const AUTH_FILE = join(AUTH_DIR, "auth.json");
 
 export function getAuth(): AuthData | null {

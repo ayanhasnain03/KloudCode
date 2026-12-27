@@ -2,7 +2,9 @@ import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const CONFIG_DIR = join(homedir(), ".kloud-code");
+import { BRAND } from "./brand";
+
+const CONFIG_DIR = join(homedir(), BRAND.configDir);
 const LAST_SESSION_PATH = join(CONFIG_DIR, "last-session.json");
 
 type LastSession = {
@@ -23,7 +25,7 @@ export function writeLastSessionId(id: string): void {
     mkdirSync(CONFIG_DIR, { recursive: true });
     writeFileSync(LAST_SESSION_PATH, JSON.stringify({ id } satisfies LastSession), "utf-8");
   } catch {
-    // Best-effort — crash recovery is optional.
+    
   }
 }
 
@@ -31,6 +33,6 @@ export function clearLastSessionId(): void {
   try {
     unlinkSync(LAST_SESSION_PATH);
   } catch {
-    // ignore
+    
   }
 }

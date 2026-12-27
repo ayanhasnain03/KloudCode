@@ -21,8 +21,8 @@ export function useCommandMenu(): UseCommandMenuReturn {
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const showCommandMenuRef = useRef(false);
   const { push, pop, isTopLayer } = useKeyboardLayer();
-  // Reference to the scrollable command list so we can
-  // programmatically keep the selected item visible.
+  
+  
   const scrollRef = useRef<ScrollBoxRenderable>(null);
 
   const closeCommandMenu = () => {
@@ -42,14 +42,14 @@ export function useCommandMenu(): UseCommandMenuReturn {
     });
   };
 
-  // Extract the search query from "/command".
-  // Example: "/help" -> "help"
+  
+  
   const commandQuery =
     showCommandMenu && textValue.startsWith("/")
       ? textValue.slice(1)
       : "";
 
-  // Only recompute matching commands when the query changes.
+  
   const filteredCommands = useMemo(
     () => getFilteredCommands(commandQuery),
     [commandQuery]
@@ -58,17 +58,17 @@ export function useCommandMenu(): UseCommandMenuReturn {
   const handleContentChange = (text: string) => {
     setTextValue(text);
 
-    // Always reset selection when the search changes.
+    
     setSelectedIndex(0);
 
-    // Reset the command list to the top.
+    
     const scrollbox = scrollRef.current;
     if (scrollbox) {
       scrollbox.scrollTo(0);
     }
 
-    // Show the command menu only while typing the command name.
-    // Hide it once the user starts entering command arguments.
+    
+    
     const prefix = text.startsWith("/") ? text.slice(1) : null;
     const shouldShow = prefix !== null && !prefix.includes(" ");
 
@@ -82,7 +82,7 @@ export function useCommandMenu(): UseCommandMenuReturn {
   const resolveCommand = (index: number): Command | undefined => {
     const command = filteredCommands[index];
 
-    // Close the menu once a valid command has been selected.
+    
     if (command) {
       closeCommandMenu();
     }
@@ -91,7 +91,7 @@ export function useCommandMenu(): UseCommandMenuReturn {
   };
 
   useKeyboard((key) => {
-    // Ignore keyboard navigation when the menu is hidden.
+    
     if (!showCommandMenu || !isTopLayer("command")) return;
 
     if (key.name === "escape") {
@@ -103,8 +103,8 @@ export function useCommandMenu(): UseCommandMenuReturn {
       setSelectedIndex((i: number) => {
         const newIdx = Math.max(0, i - 1);
 
-        // Scroll upward when the highlighted item moves
-        // above the visible portion of the list.
+        
+        
         const scrollbar = scrollRef.current;
         if (scrollbar && newIdx < scrollbar.scrollTop) {
           scrollbar.scrollTo(newIdx);
@@ -125,10 +125,10 @@ export function useCommandMenu(): UseCommandMenuReturn {
         const scrollbar = scrollRef.current;
         const viewportHeight = scrollbar?.viewport?.height;
         if (scrollbar && viewportHeight != null) {
-          // Index of the last visible item.
+          
           const visibleEnd = scrollbar.scrollTop + viewportHeight - 1;
 
-          // Scroll downward when the selection leaves the viewport.
+          
           if (newIdx > visibleEnd) {
             scrollbar.scrollTo(newIdx - viewportHeight + 1);
           }

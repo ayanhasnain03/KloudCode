@@ -1,19 +1,29 @@
 import { useEffect, useState } from "react";
-import { useTerminalDimensions } from "@opentui/react";
 import { useTheme } from "../../providers/theme";
 import { TextAttributes } from "@opentui/core";
 import type { ClientMessagePart, ClientToolCallPart } from "../../hooks/use-chat";
-import { Mode } from "@kloud-code/database/enums";
+import { Mode, type ModeType } from "@kloud-code/shared";
 import type { ThemeColors } from "../../theme";
 import { Spinner } from "../spinner";
+import { MetaCaption, MutedText, PastelBadge } from "../ui";
+import { BRAND, COPY, getModeBadge } from "../../lib/brand";
+import {
+  extractAppliedDiffs,
+  formatDiffPreview,
+  formatToolLines,
+  isToolGroupActive,
+  type AppliedDiffSummary,
+} from "../../lib/tool-format";
 
 type Props = {
   parts: ClientMessagePart[];
   model: string;
-  mode: Mode;
+  mode: ModeType;
   duration?: string;
   streaming?: boolean;
   interrupted?: boolean;
+  
+  pending?: boolean;
 };
 
 type PartGroup = {
@@ -22,47 +32,6 @@ type PartGroup = {
   key: string;
 };
 
-function formatToolName(name: string): string {
-  return name
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/^./, (str) => str.toUpperCase());
-}
-
-function formatToolArgs(tc: ClientToolCallPart, maxLen = 48): string {
-  const values = Object.values(tc.args)
-    .map((v) => {
-      if (typeof v === "string") return v;
-      if (typeof v === "number" || typeof v === "boolean") return String(v);
-      try {
-        return JSON.stringify(v);
-      } catch {
-        return String(v);
-      }
-    })
-    .filter((v) => v.length > 0);
-
-  if (values.length === 0) return "";
-
-  const joined = values.join(" ");
-  if (joined.length <= maxLen) return joined;
-  return `${joined.slice(0, maxLen - 1)}…`;
-}
-
-function truncateResult(result: string, maxLen = 72): string {
-  // Strip ANSI/control chars — they can corrupt OpenTUI layout.
-  const cleaned = result
-    .replace(/\u001b\[[0-9;]*m/g, "")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-  const oneLine = cleaned.replace(/\s+/g, " ").trim();
-  if (oneLine.length <= maxLen) return oneLine;
-  return `${oneLine.slice(0, maxLen - 1)}…`;
-}
-
-/**
- * Merge consecutive same-type parts. Tool calls are merged into ONE group so
- * we render a single stable ToolsBlock instead of mounting a new row per bash
- * call (that mount churn segfaults OpenTUI during long installs).
- */
 function groupConsecutiveParts(parts: ClientMessagePart[]): PartGroup[] {
   const groups: PartGroup[] = [];
 
@@ -113,24 +82,52 @@ function ReasoningBlock({
   if (!trimmed && !streaming) return null;
 
   return (
-    <box flexDirection="column" gap={0}>
+    <box flexDirection="column" gap={0} width="100%">
       <box flexDirection="row" gap={1} alignItems="center">
-        <text fg={colors.thinking}>✦</text>
-        <text fg={colors.thinking} attributes={TextAttributes.BOLD}>
-          {streaming ? "Thinking" : "Thought"}
-        </text>
+        <text fg={colors.textDim}>{streaming ? "···" : "·"}</text>
+        <MetaCaption>
+          {streaming ? COPY.bot.reasoningActive : COPY.bot.reasoningDone}
+        </MetaCaption>
       </box>
-      <text fg={colors.textMuted} wrapMode="word" width="100%">
-        {trimmed || " "}
-      </text>
+      {trimmed ? (
+        <box width="100%" minWidth={0} flexShrink={1}>
+          <text
+            fg={colors.textMuted}
+            wrapMode="word"
+            width="100%"
+            content={trimmed}
+          />
+        </box>
+      ) : null}
     </box>
   );
 }
 
-/**
- * One stable box + one text node. Content updates in place — never mounts a
- * new row per tool (bash/npm/shadcn), which is what crashed OpenTUI before.
- */
+function DiffBlock({
+  diff,
+  colors,
+}: {
+  diff: AppliedDiffSummary;
+  colors: ThemeColors;
+}) {
+  const preview = formatDiffPreview(diff);
+  return (
+    <box
+      flexDirection="column"
+      gap={0}
+      width="100%"
+      minWidth={0}
+      paddingX={1}
+      border
+      borderStyle="single"
+      borderColor={colors.borderSoft}
+      backgroundColor={colors.surface}
+    >
+      <text fg={colors.info} wrapMode="word" width="100%" content={preview} />
+    </box>
+  );
+}
+
 function ToolsBlock({
   tools,
   colors,
@@ -138,23 +135,33 @@ function ToolsBlock({
   tools: ClientToolCallPart[];
   colors: ThemeColors;
 }) {
-  const lines = tools
-    .map((tc) => {
-      const mark = tc.status === "calling" ? "◉" : "✓";
-      const args = formatToolArgs(tc);
-      const head = `${mark} ${formatToolName(tc.name)}${args ? `  ${args}` : ""}`;
-      if (tc.status === "done" && tc.result) {
-        return `${head}\n   ↳ ${truncateResult(tc.result)}`;
-      }
-      return head;
-    })
-    .join("\n");
+  const active = isToolGroupActive(tools);
+  const body = formatToolLines(tools);
+  const diffs = extractAppliedDiffs(tools);
 
   return (
-    <box flexDirection="column" gap={0}>
-      <text fg={colors.textMuted} wrapMode="word" width="100%">
-        {lines || " "}
-      </text>
+    <box flexDirection="column" gap={1} width="100%" minWidth={0}>
+      <box flexDirection="row" gap={1} alignItems="center">
+        {active ? <Spinner active /> : null}
+        <MetaCaption>
+          {active ? COPY.bot.toolsRunning : COPY.bot.toolsDone}
+        </MetaCaption>
+      </box>
+      <box
+        marginTop={0}
+        paddingX={1}
+        border
+        borderStyle="single"
+        borderColor={colors.borderSoft}
+        backgroundColor={colors.surface}
+        width="100%"
+        minWidth={0}
+      >
+        <text fg={colors.textMuted} wrapMode="word" width="100%" content={body || " "} />
+      </box>
+      {diffs.map((diff, index) => (
+        <DiffBlock key={`${diff.path}-${index}`} diff={diff} colors={colors} />
+      ))}
     </box>
   );
 }
@@ -170,17 +177,29 @@ function TextBlock({
   interrupted: boolean;
   colors: ThemeColors;
 }) {
-  if (!text && !showCursor) return null;
+  const cleaned = text.replace(/\n{3,}/g, "\n\n");
+  if (!cleaned && !showCursor) return null;
 
+  
+  
   return (
-    <text
-      fg={interrupted ? colors.textMuted : colors.text}
-      wrapMode="word"
-      width="100%"
-    >
-      {text}
-      {showCursor ? "▋" : ""}
-    </text>
+    <box width="100%" minWidth={0} flexShrink={1}>
+      <text
+        fg={interrupted ? colors.textMuted : colors.text}
+        wrapMode="word"
+        width="100%"
+        content={`${cleaned}${showCursor ? "▋" : ""}`}
+      />
+    </box>
+  );
+}
+
+function ThinkingRow({ colors }: { colors: ThemeColors }) {
+  return (
+    <box flexDirection="row" gap={1} alignItems="center" width="100%">
+      <Spinner active />
+      <text fg={colors.textMuted}>{COPY.loading.thinking}</text>
+    </box>
   );
 }
 
@@ -191,20 +210,18 @@ export function BotMessage({
   duration,
   streaming = false,
   interrupted = false,
+  pending = false,
 }: Props) {
-  const { width } = useTerminalDimensions();
   const { colors } = useTheme();
+  const isBuild = mode === Mode.BUILD;
 
-  const boxWidth = Math.min(Math.max(width - 16, 52), 76);
-  const modeColor = mode === Mode.BUILD ? colors.primary : colors.planMode;
-  const markColor = interrupted ? colors.error : colors.primary;
+  const hasText = parts.some((p) => p.type === "text" && p.text.trim().length > 0);
+  const hasTools = parts.some((p) => p.type === "tool-call");
+  const hasReasoning = parts.some(
+    (p) => p.type === "reasoning" && p.text.trim().length > 0,
+  );
+  const hasVisibleContent = hasText || hasTools || hasReasoning;
 
-  const hasText = parts.some((p) => p.type === "text" && p.text.length > 0);
-  const hasParts = parts.length > 0;
-  const isEmptyStreaming = streaming && !hasParts;
-  const isEmptyInterrupted = interrupted && !hasParts;
-
-  // Prefer a static cursor while tools dominate to cut scrollbox churn.
   const hasCallingTool = parts.some(
     (p) => p.type === "tool-call" && p.status === "calling",
   );
@@ -218,51 +235,66 @@ export function BotMessage({
     return -1;
   })();
 
+  const showThinking =
+    pending || (streaming && !hasVisibleContent) || (streaming && hasCallingTool && !hasText);
+
   const statusLabel = interrupted
-    ? "Interrupted"
+    ? COPY.bot.interrupted
     : streaming
-      ? "Streaming"
-      : duration
-        ? duration
-        : null;
+      ? hasCallingTool
+        ? COPY.bot.toolsRunning
+        : COPY.bot.live
+      : duration ?? null;
+
+  const railColor = interrupted
+    ? colors.error
+    : streaming
+      ? colors.info
+      : colors.success;
 
   return (
-    <box flexDirection="row" gap={1} width={boxWidth}>
-      <text fg={markColor} attributes={TextAttributes.BOLD}>
-        {interrupted ? "◼" : streaming ? "✧" : "✦"}
-      </text>
-
-      <box flexDirection="column" flexGrow={1} gap={1}>
-        <box
-          flexDirection="row"
-          justifyContent="space-between"
-          alignItems="center"
-          width="100%"
-        >
-          <box flexDirection="row" gap={1} alignItems="center">
-            <text fg={colors.text} attributes={TextAttributes.BOLD}>
-              {model}
-            </text>
-            <text fg={colors.textMuted}>·</text>
-            <text fg={modeColor} attributes={TextAttributes.BOLD}>
-              {interrupted ? "Interrupted" : mode === Mode.BUILD ? "Build" : "Plan"}
-            </text>
-          </box>
-
-          {statusLabel && !interrupted ? (
-            <text fg={colors.textMuted}>{statusLabel}</text>
-          ) : null}
+    <box flexDirection="column" width="100%" minWidth={0} gap={1}>
+      <box
+        flexDirection="row"
+        justifyContent="space-between"
+        alignItems="center"
+        width="100%"
+        gap={1}
+        overflow="hidden"
+        minWidth={0}
+      >
+        <box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
+          <box width={1} height={1} backgroundColor={railColor} flexShrink={0} />
+          <text fg={colors.text} attributes={TextAttributes.BOLD}>
+            {BRAND.assistant}
+          </text>
+          <PastelBadge
+            label={interrupted ? "stopped" : getModeBadge(mode)}
+            tone={interrupted ? "error" : isBuild ? "build" : "plan"}
+          />
         </box>
 
-        {isEmptyStreaming ? (
-          <box flexDirection="row" gap={1} alignItems="center">
-            <Spinner active />
-            <text fg={colors.textMuted}>Working…</text>
-          </box>
-        ) : isEmptyInterrupted ? (
-          <text fg={colors.textMuted}>No response generated</text>
-        ) : (
-          groups.map((group, groupIndex) => {
+        <box
+          flexDirection="row"
+          gap={1}
+          alignItems="center"
+          flexShrink={1}
+          overflow="hidden"
+          minWidth={0}
+          justifyContent="flex-end"
+        >
+          {statusLabel ? <MetaCaption>{statusLabel}</MetaCaption> : null}
+          {statusLabel ? <text fg={colors.textDim}>·</text> : null}
+          <MetaCaption>{model}</MetaCaption>
+        </box>
+      </box>
+
+      <box flexDirection="row" width="100%" minWidth={0}>
+        <box width={2} flexShrink={0} />
+        <box flexDirection="column" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
+          {showThinking && !hasText ? <ThinkingRow colors={colors} /> : null}
+
+          {groups.map((group, groupIndex) => {
             if (group.type === "reasoning") {
               const text = group.parts
                 .filter(
@@ -287,9 +319,7 @@ export function BotMessage({
               const tools = group.parts.filter(
                 (p): p is ClientToolCallPart => p.type === "tool-call",
               );
-              return (
-                <ToolsBlock key={group.key} tools={tools} colors={colors} />
-              );
+              return <ToolsBlock key={group.key} tools={tools} colors={colors} />;
             }
 
             const text = group.parts
@@ -300,9 +330,7 @@ export function BotMessage({
               .map((p) => p.text)
               .join("");
             const showCursor =
-              streaming &&
-              cursorVisible &&
-              groupIndex === lastTextGroupIndex;
+              streaming && cursorVisible && groupIndex === lastTextGroupIndex;
 
             return (
               <TextBlock
@@ -313,18 +341,15 @@ export function BotMessage({
                 colors={colors}
               />
             );
-          })
-        )}
+          })}
 
-        <box
-          flexDirection="row"
-          gap={1}
-          alignItems="center"
-          height={interrupted && hasParts ? 1 : 0}
-        >
-          <text fg={colors.error}>
-            {interrupted && hasParts ? "Stopped before completion" : " "}
-          </text>
+          {!streaming && !interrupted && !hasVisibleContent ? (
+            <MutedText>{COPY.bot.empty}</MutedText>
+          ) : null}
+
+          {interrupted && hasVisibleContent ? (
+            <MutedText>{COPY.bot.interrupted}</MutedText>
+          ) : null}
         </box>
       </box>
     </box>

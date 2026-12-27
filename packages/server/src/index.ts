@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import chat from "./routes/chat"
 import sessions from './routes/sessions';
 import auth from './routes/auth';
+import billing from './routes/billing';
 const app = new Hono()
 app.use(
   sentry(app, {
@@ -49,17 +50,17 @@ app.onError((err, c) => {
   }, 500)
 });
 
-// /auth stays public (OAuth callback). /sessions and /chat enforce auth in-route.
 const routes = app
   .route("/auth", auth)
   .route("/sessions", sessions)
-  .route("/chat", chat);
+  .route("/chat", chat)
+  .route("/billing", billing);
 
 export type AppType = typeof routes;
 
 export default {
   port: Number(process.env.PORT) || 3000,
   fetch: app.fetch,
-  // Max Bun allows. SSE heartbeats every 5s keep long bash/tool turns alive.
+  
   idleTimeout: 255,
 }

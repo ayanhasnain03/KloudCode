@@ -3,11 +3,11 @@
   "type": "module",
   "private": true,
   "exports": {
-    ".": "./src/index.ts",
-    "./enums": "./src/enums.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
-    "db:generate": "bunx prisma generate"
+    "db:generate": "bunx prisma generate",
+    "db:migrate": "bunx prisma migrate dev"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",

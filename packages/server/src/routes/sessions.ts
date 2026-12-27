@@ -3,25 +3,15 @@ import { HTTPException } from "hono/http-exception";
 import * as Sentry from "@sentry/hono/bun";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { findSupportedChatModel } from "@kloud-code/shared";
 import { db } from "@kloud-code/database";
-import { Role, Mode, MessageStatus } from "@kloud-code/database/enums";
+
 import { requireAuth, type AuthenticatedEnv } from "../middleware/require-auth";
 
+import { requireCreditsBalance } from "../middleware/require-credits";
 
 const createSessionSchema = z.object({
-  title: z.string().min(1),
-  cwd: z.string().optional(),
-  initialMessage: z.object({
-    role: z.enum(Role),
-    content: z.string(),
-    mode: z.enum(Mode),
-    model: z.string()
-      .refine((id) => !!findSupportedChatModel(id), {
-        message: 'Invalid chat model',
-      })
-  }).optional(),
-});
+  title: z.string(),
+})
 
 
 const createSessionValidator = zValidator("json", createSessionSchema, (result, c) => {
@@ -53,7 +43,6 @@ const app = new Hono<AuthenticatedEnv>()
       select: {
         id: true,
         title: true,
-        cwd: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -75,9 +64,6 @@ const app = new Hono<AuthenticatedEnv>()
         id,
         userId,
       },
-      include: {
-        messages: true,
-      },
     })
     if (!session) {
       Sentry.logger.warn("Session not found", {
@@ -92,28 +78,17 @@ const app = new Hono<AuthenticatedEnv>()
     })
     return c.json(session);
   })
-  .post("/", createSessionValidator, async (c) => {
+  .post("/", requireCreditsBalance, createSessionValidator, async (c) => {
     const userId = c.get("userId");
     if (!userId) {
       return c.json({ error: "Unauthorized. Please login to continue." }, 401);
     }
-    const { initialMessage, ...data } = c.req.valid('json');
+    const data = c.req.valid('json');
 
     const session = await db.session.create({
       data: {
         ...data,
         userId,
-        ...(initialMessage && {
-          messages: {
-            create: {
-              ...initialMessage,
-              status: MessageStatus.COMPLETED,
-            },
-          },
-        }),
-      },
-      include: {
-        messages: true,
       },
     });
 

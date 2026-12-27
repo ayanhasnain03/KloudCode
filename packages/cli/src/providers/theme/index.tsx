@@ -6,8 +6,9 @@ import { join } from "node:path";
 
 import type { ReactNode } from "react";
 import { DEFAULT_THEME, type ThemeColors, THEMES, type Theme } from "../../theme";
+import { BRAND } from "../../lib/brand";
 
-const CONFIG_DIR = join(homedir(), ".kloud-code");
+const CONFIG_DIR = join(homedir(), BRAND.configDir);
 const THEME_PREFERENCE_PATH = join(CONFIG_DIR, "preference.json");
 
 
@@ -52,9 +53,9 @@ function persistTheme(theme: Theme) {
 type ThemeContextValue = {
   colors: ThemeColors,
   currentTheme: Theme,
-  /** Applies a theme and writes it to the preference file. */
+  
   setTheme: (theme: Theme) => void
-  /** Applies a theme for the current run only, leaving the saved preference untouched. */
+  
   previewTheme: (theme: Theme) => void
 }
 

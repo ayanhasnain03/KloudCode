@@ -11,22 +11,22 @@ import type { ReactNode } from "react";
 
 import { DEFAULT_CHAT_MODEL_ID, type SupportedChatModelId } from "@kloud-code/shared";
 
-import { Mode } from "@kloud-code/database/enums";
+import { Mode, type ModeType } from "@kloud-code/shared";
 
 type PromptConfigActions = {
   toggleMode: () => void;
-  setMode: (mode: Mode) => void;
+  setMode: (mode: ModeType) => void;
   setModel: (model: SupportedChatModelId) => void;
-  getMode: () => Mode;
+  getMode: () => ModeType;
   getModel: () => SupportedChatModelId;
 };
 
 type PromptConfigContextValue = PromptConfigActions & {
-  mode: Mode;
+  mode: ModeType;
   model: SupportedChatModelId;
 };
 
-const ModeStateContext = createContext<Mode | undefined>(undefined);
+const ModeStateContext = createContext<ModeType | undefined>(undefined);
 const ModelStateContext = createContext<SupportedChatModelId | undefined>(
   undefined,
 );
@@ -34,7 +34,7 @@ const PromptConfigActionsContext = createContext<
   PromptConfigActions | undefined
 >(undefined);
 
-export function usePromptConfigMode(): Mode {
+export function usePromptConfigMode(): ModeType {
   const value = useContext(ModeStateContext);
   if (value === undefined) {
     throw new Error(
@@ -54,11 +54,7 @@ export function usePromptConfigModel(): SupportedChatModelId {
   return value;
 }
 
-/**
- * Stable actions only — this context value never changes identity, so
- * components that just need to read or set mode/model (the input bar) do not
- * re-render when the mode flips.
- */
+
 export function usePromptConfigActions(): PromptConfigActions {
   const value = useContext(PromptConfigActionsContext);
   if (!value) {
@@ -84,7 +80,7 @@ type PromptConfigProviderProps = {
 export function PromptConfigProvider({
   children,
 }: PromptConfigProviderProps) {
-  const [mode, setModeState] = useState<Mode>(Mode.BUILD);
+  const [mode, setModeState] = useState<ModeType>(Mode.BUILD);
   const [model, setModelState] = useState<SupportedChatModelId>(
     DEFAULT_CHAT_MODEL_ID,
   );
@@ -94,7 +90,7 @@ export function PromptConfigProvider({
   modeRef.current = mode;
   modelRef.current = model;
 
-  const setMode = useCallback((next: Mode) => {
+  const setMode = useCallback((next: ModeType) => {
     modeRef.current = next;
     setModeState(next);
   }, []);

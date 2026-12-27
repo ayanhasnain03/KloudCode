@@ -1,564 +1,489 @@
+import { useCallback, useMemo, useRef } from "react";
+import { useChat as useAiChat } from "@ai-sdk/react";
+
 import {
-  useState,
-  useRef,
-  useCallback,
-  useEffect
-} from "react";
-import { EventSourceParserStream } from "eventsource-parser/stream";
-import prettyMs from "pretty-ms";
-import type { ClientResponse } from "hono/client";
+  DefaultChatTransport,
+  type InferUITools,
+  lastAssistantMessageIsCompleteWithToolCalls,
+  type LanguageModelUsage,
+  type UIMessage,
+} from "ai";
+
+import {
+  Mode,
+  isMutatingTool,
+  type ModeType,
+  type SupportedChatModelId,
+  type ToolContracts,
+} from "@kloud-code/shared";
 import { apiClient } from "../lib/api-client";
-
-import { getErrorMessage } from "../lib/http-errors";
-
-import type { Mode } from "../../../database/generated/prisma/enums";
-
+import { clearAuth, getAuth } from "../lib/auth";
 import {
-  chatStreamEventSchema,
-  type ChatStreamEvent,
-  type SupportedChatModelId
+  AUTH_EXPIRED_MESSAGE,
+  AUTH_REQUIRED_MESSAGE,
+  getErrorMessageFromResponse,
+} from "../lib/http-errors";
+import {
+  beginTurnChangeSet,
+  emitFileOperationComplete,
+  emitFileOperationStart,
+  emitRecoveryRequired,
+  publishToolOutputEvents,
+  resetChangeTurn,
+} from "../lib/changes";
+import {
+  executeLocalTool,
+  MAX_AGENT_TOOL_ROUNDS,
+  MAX_CONSECUTIVE_TOOL_FAILURES,
+} from "../lib/local-tools";
+import {
+  recordVerifyOutcome,
+  resetTurnGuards,
+  shouldHaltAutoContinue,
+} from "../lib/tools/op-guard";
+import { resetReadGuard } from "../lib/tools/read-guard";
+
+function pathFromToolInput(input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const obj = input as Record<string, unknown>;
+  if (typeof obj.path === "string") return obj.path;
+  if (typeof obj.to === "string") return obj.to;
+  if (typeof obj.from === "string") return obj.from;
+  return undefined;
 }
-  from "@kloud-code/shared";
 
-// Batch streaming re-renders. Tool-heavy turns (bash installs) used to emit
-// on every event and mount OpenTUI nodes until the process segfaulted.
-const STREAM_EMIT_INTERVAL_MS = 150;
+export type ChatMessageMetadata = {
+  mode?: ModeType;
+  model?: SupportedChatModelId | string;
+  durationMs?: number;
+  usage?: LanguageModelUsage;
+};
 
-export type ClientMessagePart = {
-  type: "text",
-  text: string
-} | {
-  type: "reasoning";
-  text: string;
-} |
-  ClientToolCallPart
+type ChatTools = {
+  [Name in keyof InferUITools<ToolContracts>]: {
+    input: InferUITools<ToolContracts>[Name]["input"];
+    output: unknown;
+  };
+};
+
+export type Message = UIMessage<ChatMessageMetadata, never, ChatTools>;
 
 export type ClientToolCallPart = {
   type: "tool-call";
-  id: string;
   name: string;
   args: Record<string, unknown>;
+  status: "calling" | "done" | "error";
   result?: string;
-  status: "calling" | "done";
-}
+};
 
+export type ClientMessagePart =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string }
+  | ClientToolCallPart;
 
-export type Message =
-  | {
-    id: string;
-    role: "user";
-    content: string;
-    mode: Mode;
-    model: SupportedChatModelId
-  } | {
-    id: string;
-    role: "assistant";
-    content: string;
-    mode: Mode,
-    model: SupportedChatModelId;
-    parts: ClientMessagePart[];
-    duration?: string;
-    interrupted?: boolean;
+function formatToolOutput(output: unknown, errorText?: string): string | undefined {
+  if (errorText) return errorText;
+  if (output === undefined || output === null) return undefined;
+  if (typeof output === "string") return output;
+  try {
+    return JSON.stringify(output);
+  } catch {
+    return String(output);
   }
-  | { id: string; role: "error", content: string };
-
-type StreamingState =
-  | { status: "idle" }
-  | {
-    status: "streaming";
-    messageId: string;
-    parts: ClientMessagePart[];
-    mode: Mode;
-    model: SupportedChatModelId
-  };
-
-
-type ActiveStream = {
-  requestId: string;
-  messageId: string;
-  controller: AbortController;
-  mode: Mode;
-  model: SupportedChatModelId;
-  parts: ClientMessagePart[];
-  interruptedCaptured?: boolean;
 }
 
-type SubmitParams = {
-  userText: string;
-  mode: Mode;
-  model: SupportedChatModelId;
-};
+function isToolPart(part: Message["parts"][number]): boolean {
+  return part.type === "dynamic-tool" || part.type.startsWith("tool-");
+}
 
-type RunStreamParams = {
-  mode: Mode;
-  model: SupportedChatModelId;
-  request: (controller: AbortController) => Promise<ClientResponse<unknown>>;
-};
+function getToolName(part: Message["parts"][number]): string {
+  if (part.type === "dynamic-tool") return part.toolName;
+  if (part.type.startsWith("tool-")) return part.type.slice(5);
+  return "tool";
+}
 
+function mapToolPart(part: Message["parts"][number]): ClientToolCallPart {
+  const state = (part as { state?: string }).state;
+  const input = (part as { input?: Record<string, unknown> }).input;
+  const isError = state === "output-error";
+  const isDone = state === "output-available" || isError;
 
-export function useChat(
-  sessionId: string,
-  initialMessages: Message[]
-) {
-  const [messages, setMessages] = useState<Message[]>(initialMessages);
+  return {
+    type: "tool-call",
+    name: getToolName(part),
+    args: typeof input === "object" && input !== null ? input : {},
+    status: isError ? "error" : isDone ? "done" : "calling",
+    result: isDone
+      ? formatToolOutput(
+          (part as { output?: unknown }).output,
+          (part as { errorText?: string }).errorText,
+        )
+      : undefined,
+  };
+}
 
-  const [streaming, setStreaming] = useState<StreamingState>({
-    status: "idle"
-  });
+function partText(part: Message["parts"][number]): string | null {
+  if (part.type === "text" || part.type === "reasoning") {
+    return typeof part.text === "string" ? part.text : "";
+  }
 
-  const activeStreamRef = useRef<ActiveStream | null>(null);
+  
+  const maybe = part as { text?: unknown; content?: unknown };
+  if (typeof maybe.text === "string") return maybe.text;
+  if (typeof maybe.content === "string") return maybe.content;
+  return null;
+}
 
-  const updateMessages = useCallback((updater: (prev: Message[]) => Message[]) => {
-    setMessages((prev) => updater(prev))
-  }, []);
+export function toClientParts(parts: Message["parts"]): ClientMessagePart[] {
+  const result: ClientMessagePart[] = [];
 
-  const isActiveRequest = useCallback((requestId: string) => {
-    return activeStreamRef.current?.requestId === requestId;
-  }, []);
+  for (const part of parts) {
+    if (part.type === "text") {
+      const text = partText(part) ?? "";
+      result.push({ type: "text", text });
+      continue;
+    }
 
-  // Deep-clone so React/OpenTUI always sees new part objects (not mutated refs).
-  const snapshotParts = useCallback((parts: ClientMessagePart[]): ClientMessagePart[] => {
-    return parts.map((p) => {
-      if (p.type === "tool-call") {
-        return { ...p, args: { ...p.args } };
+    if (part.type === "reasoning") {
+      const text = partText(part) ?? "";
+      if (text.length > 0) {
+        result.push({ type: "reasoning", text });
       }
-      return { ...p };
-    });
-  }, []);
+      continue;
+    }
 
-  const emitParts = useCallback((
-    requestId: string,
-    parts: ClientMessagePart[]
-  ) => {
-    if (!isActiveRequest(requestId)) return;
+    if (isToolPart(part)) {
+      result.push(mapToolPart(part));
+    }
+  }
 
-    const snapshot = snapshotParts(parts);
-    const activeStream = activeStreamRef.current;
-    if (!activeStream) return;
+  return result;
+}
 
-    activeStream.parts = snapshot;
-    setStreaming({
-      status: "streaming",
-      messageId: activeStream.messageId,
-      parts: snapshot,
-      mode: activeStream.mode,
-      model: activeStream.model
-    });
+export function getMessageText(message: Message): string {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => ("text" in part && typeof part.text === "string" ? part.text : ""))
+    .join("");
+}
 
-  }, [isActiveRequest, snapshotParts])
 
-  const clearStream = useCallback((
-    requestId: string
-  ) => {
-    if (!isActiveRequest(requestId)) return;
-    activeStreamRef.current = null;
-    setStreaming({
-      status: "idle"
-    })
-  }, [isActiveRequest]);
+export function withSsePaintYields(
+  body: ReadableStream<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = "";
+  const pending: Uint8Array[] = [];
+  let sourceDone = false;
 
-  // Replace the in-list placeholder (same id/key) instead of unmounting a
-  // streaming sibling and inserting a new row — that pattern crashes OpenTUI.
-  const finishStreamWithMessage = useCallback((
-    requestId: string,
-    message: Message,
-  ) => {
-    if (!isActiveRequest(requestId)) return;
-    const messageId = activeStreamRef.current?.messageId;
-    activeStreamRef.current = null;
-    // Update the message first; defer idle so StatusBar loading flip does not
-    // reconcile in the same commit as the scrollbox finalize (segfaults OpenTUI).
-    updateMessages((prev) => {
-      if (messageId && prev.some((m) => m.id === messageId)) {
-        return prev.map((m) => (m.id === messageId ? message : m));
-      }
-      return [...prev, message];
-    });
-    setTimeout(() => {
-      setStreaming((prev) =>
-        prev.status === "streaming" && prev.messageId === messageId
-          ? { status: "idle" }
-          : prev,
-      );
-    }, 50);
-  }, [isActiveRequest, updateMessages]);
-
-  const handleStream = useCallback(async (
-    response: ClientResponse<unknown>,
-    activeStream: ActiveStream
-  ) => {
-    if (!isActiveRequest(activeStream.requestId)) return;
-    if (!response.ok) {
-      const message = await getErrorMessage(response);
-      // Keep assistant role so we don't unmount BotMessage → ErrorMessage (OpenTUI crash).
-      finishStreamWithMessage(activeStream.requestId, {
-        id: activeStream.messageId,
-        role: "assistant",
-        content: message,
-        mode: activeStream.mode,
-        model: activeStream.model,
-        parts: [{ type: "text", text: message }],
-        interrupted: true,
-      });
-      return;
-    };
-
-    const parts: ClientMessagePart[] = [];
-    let lastEmitAt = 0;
-    let finalized = false;
-    let emitTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const flushEmit = () => {
-      if (emitTimer) {
-        clearTimeout(emitTimer);
-        emitTimer = null;
-      }
-      lastEmitAt = Date.now();
-      emitParts(activeStream.requestId, parts);
-    };
-
-    const scheduleEmit = () => {
-      if (!isActiveRequest(activeStream.requestId)) return;
-      const now = Date.now();
-      const elapsed = now - lastEmitAt;
-      if (elapsed >= STREAM_EMIT_INTERVAL_MS) {
-        flushEmit();
-        return;
-      }
-      if (emitTimer) return;
-      emitTimer = setTimeout(() => {
-        emitTimer = null;
-        if (!isActiveRequest(activeStream.requestId) || finalized) return;
-        flushEmit();
-      }, STREAM_EMIT_INTERVAL_MS - elapsed);
-    };
-
-    const finalizeAssistant = (
-      durationMs?: number,
-      interrupted = false,
-    ) => {
-      if (finalized || !isActiveRequest(activeStream.requestId)) return;
-      finalized = true;
-      const fullText = parts
-        .filter((p): p is Extract<ClientMessagePart, { type: "text" }> => p.type === "text")
-        .map((p) => p.text)
-        .join("");
-
-      activeStream.parts = snapshotParts(parts);
-      flushEmit();
-      finishStreamWithMessage(activeStream.requestId, {
-        id: activeStream.messageId,
-        role: "assistant",
-        content: fullText,
-        mode: activeStream.mode,
-        model: activeStream.model,
-        ...(durationMs != null ? { duration: prettyMs(durationMs) } : {}),
-        parts: snapshotParts(parts),
-        ...(interrupted ? { interrupted: true } : {}),
-      });
-    };
-
-    const stream = response
-      .body!.pipeThrough(new TextDecoderStream())
-      .pipeThrough(new EventSourceParserStream());
-    try {
-      for await (const { data } of stream as unknown as AsyncIterable<{ data: string }>) {
-        if (!isActiveRequest(activeStream.requestId)) return;
-        if (!data) continue;
-
-        let parsed: ChatStreamEvent;
-        try {
-          parsed = chatStreamEventSchema.parse(JSON.parse(data));
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "Invalid stream event";
-
-          finishStreamWithMessage(activeStream.requestId, {
-            id: activeStream.messageId,
-            role: "assistant",
-            content: message,
-            mode: activeStream.mode,
-            model: activeStream.model,
-            parts: [{ type: "text", text: message }],
-            interrupted: true,
-          });
-          finalized = true;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      while (pending.length === 0 && !sourceDone) {
+        const { done, value } = await reader.read();
+        if (done) {
+          sourceDone = true;
+          if (buffer.length > 0) {
+            pending.push(encoder.encode(buffer));
+            buffer = "";
+          }
           break;
         }
 
-        const event = parsed;
-        switch (event.type) {
-          case "ping":
-            // Keepalive from server during long bash/tool execution.
-            break;
-          case "text-delta": {
-            const last = parts[parts.length - 1];
-            if (last && last.type === "text") {
-              last.text += event.text;
-            } else {
-              parts.push({
-                type: "text",
-                text: event.text
-              })
-            }
-            scheduleEmit();
-            break;
-          }
-
-          case "reasoning-delta": {
-            const last = parts[parts.length - 1];
-            if (last && last.type === "reasoning") {
-              last.text += event.text;
-            } else {
-              parts.push({
-                type: "reasoning",
-                text: event.text
-              })
-            }
-            scheduleEmit();
-            break;
-          }
-          case "tool-call": {
-            parts.push({
-              type: "tool-call",
-              id: event.toolCallId,
-              name: event.toolName,
-              args: event.args,
-              status: "calling"
-            })
-            scheduleEmit();
-            break;
-          }
-          case "tool-result": {
-            const toolCallPart = parts.find((p): p is Extract<ClientMessagePart, { type: "tool-call" }> => p.type === "tool-call" && p.id === event.toolCallId);
-            if (toolCallPart) {
-              toolCallPart.result = event.result;
-              toolCallPart.status = "done";
-            }
-            scheduleEmit();
-            break;
-          }
-          case "done": {
-            finalizeAssistant(event.durationMs, false);
-            break
-          }
-          case "error": {
-            finalized = true;
-            if (emitTimer) {
-              clearTimeout(emitTimer);
-              emitTimer = null;
-            }
-            finishStreamWithMessage(activeStream.requestId, {
-              id: activeStream.messageId,
-              role: "assistant",
-              content: event.message,
-              mode: activeStream.mode,
-              model: activeStream.model,
-              parts: [{ type: "text", text: event.message }],
-              interrupted: true,
-            });
-            break;
-          }
+        buffer += decoder.decode(value, { stream: true });
+        for (;;) {
+          const boundary = buffer.indexOf("\n\n");
+          if (boundary === -1) break;
+          pending.push(encoder.encode(buffer.slice(0, boundary + 2)));
+          buffer = buffer.slice(boundary + 2);
         }
       }
 
-      // Connection dropped mid-tool — keep work so far.
-      if (!finalized && isActiveRequest(activeStream.requestId) && parts.length > 0) {
-        finalizeAssistant(undefined, true);
-      }
-    } finally {
-      if (emitTimer) {
-        clearTimeout(emitTimer);
-        emitTimer = null;
-      }
-    }
-  }, [finishStreamWithMessage, emitParts, isActiveRequest, snapshotParts]);
-
-  const runStream = useCallback(async (
-    {
-      mode,
-      model,
-      request
-    }: RunStreamParams
-  ) => {
-    const controller = new AbortController();
-    const messageId = crypto.randomUUID();
-    const activeStream: ActiveStream = {
-      requestId: crypto.randomUUID(),
-      messageId,
-      controller,
-      mode,
-      model,
-      parts: [],
-      interruptedCaptured: false,
-    };
-
-    activeStreamRef.current = activeStream;
-    // Mount the assistant row once up front; stream updates reuse this id/key.
-    updateMessages((prev) => [
-      ...prev,
-      {
-        id: messageId,
-        role: "assistant",
-        content: "",
-        mode,
-        model,
-        parts: [],
-      },
-    ]);
-    setStreaming({
-      status: "streaming",
-      messageId,
-      parts: [],
-      mode,
-      model
-    })
-    try {
-      const response = await request(controller);
-      await handleStream(response, activeStream);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      const next = pending.shift();
+      if (!next) {
+        controller.close();
         return;
       }
-      if (!isActiveRequest(activeStream.requestId)) return;
 
-      const msg = error instanceof Error ? error.message : String(error);
+      controller.enqueue(next);
+      
+      
+      if (pending.length > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
 
-      finishStreamWithMessage(activeStream.requestId, {
-        id: activeStream.messageId,
-        role: "assistant",
-        content: msg,
-        mode: activeStream.mode,
-        model: activeStream.model,
-        parts: [{ type: "text", text: msg }],
-        interrupted: true,
-      });
-    } finally {
-      clearStream(activeStream.requestId)
-    }
+export function useChat(sessionId: string, initialMessages: Message[]) {
+  const toolAbortRef = useRef(new AbortController());
+  const consecutiveFailuresRef = useRef(0);
+  const inFlightToolCallsRef = useRef(new Set<string>());
+  const changeSetIdRef = useRef<string | null>(null);
 
-  }, [clearStream, finishStreamWithMessage, handleStream, isActiveRequest, updateMessages]);
+  const transport = useMemo(() => {
+    return new DefaultChatTransport<Message>({
+      api: apiClient.chat.$url().toString(),
+      headers() {
+        const auth = getAuth();
+        const headers: Record<string, string> = {};
+        if (auth) {
+          headers.Authorization = `Bearer ${auth.token}`;
+        }
+        return headers;
+      },
+      fetch: (async (input, init) => {
+        const response = await globalThis.fetch(input, init);
 
-  const stopActiveStream = useCallback((
-    capturePartial: boolean,
-  ) => {
-    const activeStream = activeStreamRef.current;
-    if (!activeStream) return;
+        
+        
+        if (response.status === 401) {
+          clearAuth();
+          const message = await getErrorMessageFromResponse(response);
+          throw new Error(message || AUTH_EXPIRED_MESSAGE);
+        }
 
-    const shouldCapture =
-      capturePartial &&
-      !activeStream.interruptedCaptured &&
-      activeStream.parts.length > 0;
+        if (!response.ok) {
+          const message = await getErrorMessageFromResponse(response);
+          throw new Error(message);
+        }
 
-    if (shouldCapture) {
-      activeStream.interruptedCaptured = true;
-    }
+        if (!response.body) {
+          return response;
+        }
 
-    const partialParts = shouldCapture ? snapshotParts(activeStream.parts) : null;
-    const { mode, model, controller, messageId } = activeStream;
+        return new Response(withSsePaintYields(response.body), {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+      }) as typeof fetch,
+      prepareSendMessagesRequest({ messages }) {
+        const message = messages[messages.length - 1];
+        if (!message) throw new Error("No message to send");
+        const metadata = messages.findLast(
+          (m) => m.metadata?.mode && m.metadata?.model,
+        )?.metadata;
+        const previousMessage = messages[messages.length - 2];
+        const requestMessages =
+          message.role === "assistant" && previousMessage?.role === "user"
+            ? [previousMessage, message]
+            : [message];
+        return {
+          body: {
+            id: sessionId,
+            messages: requestMessages,
+            mode: message.metadata?.mode ?? metadata?.mode,
+            model: message.metadata?.model ?? metadata?.model,
+          },
+        };
+      },
+    });
+  }, [sessionId]);
 
-    activeStreamRef.current = null;
-    setStreaming({ status: "idle" });
-    controller.abort();
+  const chat = useAiChat<Message>({
+    id: sessionId,
+    messages: initialMessages,
+    transport,
+    onToolCall({ toolCall }) {
+      if (toolCall.dynamic) {
+        return;
+      }
 
-    if (partialParts) {
-      const fullText = partialParts
-        .filter((p): p is Extract<ClientMessagePart, { type: "text" }> => p.type === "text")
-        .map((p) => p.text)
-        .join("");
+      if (inFlightToolCallsRef.current.has(toolCall.toolCallId)) {
+        return;
+      }
+      inFlightToolCallsRef.current.add(toolCall.toolCallId);
 
-      updateMessages((prev) =>
-        prev.map((m) =>
-          m.id === messageId
-            ? {
-              id: messageId,
-              role: "assistant" as const,
-              content: fullText,
-              mode,
-              model,
-              parts: partialParts,
-              interrupted: true
+      const mode = chat.messages.at(-1)?.metadata?.mode ?? Mode.BUILD;
+      const mutating = isMutatingTool(toolCall.toolName);
+      const inputPath = pathFromToolInput(toolCall.input);
+
+      if (mutating) {
+        emitFileOperationStart({
+          sessionId,
+          toolName: toolCall.toolName,
+          toolCallId: toolCall.toolCallId,
+          changeSetId: changeSetIdRef.current ?? undefined,
+          path: inputPath,
+        });
+      }
+
+      void executeLocalTool(toolCall.toolName, toolCall.input, {
+        mode,
+        sessionId,
+        changeSetId: changeSetIdRef.current ?? undefined,
+        signal: toolAbortRef.current.signal,
+      })
+        .then((output) => {
+          consecutiveFailuresRef.current = 0;
+          publishToolOutputEvents({
+            sessionId,
+            toolName: toolCall.toolName,
+            toolCallId: toolCall.toolCallId,
+            output,
+          });
+          if (toolCall.toolName === "verifyProject" && output && typeof output === "object") {
+            const verify = recordVerifyOutcome({
+              sessionId,
+              ok: (output as { ok?: boolean }).ok === true,
+            });
+            if (verify.haltAutoContinue) {
+              emitRecoveryRequired({
+                sessionId,
+                reason: `Verification failed ${verify.verifyFailures} times this turn — stopping auto-continue. Inspect compactFailures, fix, or ask the user.`,
+                toolName: "verifyProject",
+                toolCallId: toolCall.toolCallId,
+              });
             }
-            : m
-        )
+          }
+          if (mutating) {
+            emitFileOperationComplete({
+              sessionId,
+              toolName: toolCall.toolName,
+              toolCallId: toolCall.toolCallId,
+              changeSetId: changeSetIdRef.current ?? undefined,
+              path: inputPath,
+              ok: true,
+            });
+          }
+          return chat.addToolOutput({
+            tool: toolCall.toolName as keyof ChatTools,
+            toolCallId: toolCall.toolCallId,
+            output,
+          });
+        })
+        .catch((error) => {
+          consecutiveFailuresRef.current += 1;
+          const message =
+            error instanceof Error ? error.message : String(error);
+          if (mutating) {
+            emitFileOperationComplete({
+              sessionId,
+              toolName: toolCall.toolName,
+              toolCallId: toolCall.toolCallId,
+              changeSetId: changeSetIdRef.current ?? undefined,
+              path: inputPath,
+              ok: false,
+              error: message,
+            });
+            emitRecoveryRequired({
+              sessionId,
+              reason: message,
+              toolName: toolCall.toolName,
+              toolCallId: toolCall.toolCallId,
+              path: inputPath,
+            });
+          }
+          return chat.addToolOutput({
+            tool: toolCall.toolName as keyof ChatTools,
+            toolCallId: toolCall.toolCallId,
+            state: "output-error",
+            errorText: message,
+          });
+        })
+        .finally(() => {
+          inFlightToolCallsRef.current.delete(toolCall.toolCallId);
+        });
+    },
+    sendAutomaticallyWhen: ({ messages }) => {
+      if (consecutiveFailuresRef.current >= MAX_CONSECUTIVE_TOOL_FAILURES) {
+        return false;
+      }
+      if (shouldHaltAutoContinue(sessionId)) {
+        return false;
+      }
+      if (toolAbortRef.current.signal.aborted) {
+        return false;
+      }
+
+      const latestUserIndex = messages.findLastIndex(
+        (message) => message.role === "user",
       );
-    } else {
-      // Drop the empty placeholder when aborting with nothing to keep.
-      updateMessages((prev) => prev.filter((m) => m.id !== messageId));
-    }
-  }, [snapshotParts, updateMessages])
+      const completedToolCalls = messages
+        .slice(Math.max(latestUserIndex, 0) + (latestUserIndex >= 0 ? 1 : 0))
+        .flatMap((message) => message.parts)
+        .filter((part) => {
+          if (!isToolPart(part)) return false;
+          const state = (part as { state?: string }).state;
+          return state === "output-available" || state === "output-error";
+        }).length;
 
-  const resume = useCallback(async ({
-    mode, model
-  }: Omit<SubmitParams, "userText">) => {
-    await runStream({
-      mode,
-      model,
-      request: async (controller) => {
-        return apiClient.chat[":sessionId"].resume.$post({
-          param: {
-            sessionId
-          },
-        },
-          { init: { signal: controller.signal } }
-        )
+      if (completedToolCalls >= MAX_AGENT_TOOL_ROUNDS) {
+        return false;
       }
-    })
-  }, [runStream, sessionId]);
 
-  const hasAutoResumedRef = useRef(false);
-  useEffect(() => {
-    if (hasAutoResumedRef.current) return;
-    const last = initialMessages[initialMessages.length - 1];
-    if (!last || last.role !== "user") return;
-    hasAutoResumedRef.current = true;
-    void resume({
-      mode: last.mode,
-      model: last.model
-    });
-  }, [initialMessages, resume])
+      return lastAssistantMessageIsCompleteWithToolCalls({
+        messages,
+      });
+    },
+  });
 
-  const submit = useCallback(async ({
-    userText,
-    mode,
-    model
-  }: SubmitParams) => {
-    stopActiveStream(true);
+  const chatApiRef = useRef(chat);
+  chatApiRef.current = chat;
 
-    const userMessage: Message = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content: userText,
-      mode,
-      model
-    };
-    updateMessages((prev) => [
-      ...prev,
-      userMessage
-    ]);
+  const stopAll = useCallback(() => {
+    toolAbortRef.current.abort();
+    toolAbortRef.current = new AbortController();
+    inFlightToolCallsRef.current.clear();
+    return chatApiRef.current.stop();
+  }, []);
 
-    await runStream({
-      mode,
-      model,
-      request: async (controller) => {
-        return apiClient.chat[":sessionId"].$post({
-          param: { sessionId },
-          json: {
-            content: userText, mode, model
-          },
-        },
-          { init: { signal: controller.signal } }
-        )
+  const submit = useCallback(
+    async (params: {
+      userText: string;
+      mode: ModeType;
+      model: SupportedChatModelId;
+    }) => {
+      if (!getAuth()) {
+        return Promise.reject(new Error(AUTH_REQUIRED_MESSAGE));
       }
-    });
-  }, [runStream, sessionId, updateMessages, stopActiveStream]);
 
-  const abort = useCallback(() => {
-    stopActiveStream(false);
-  }, [stopActiveStream]);
+      consecutiveFailuresRef.current = 0;
+      chatApiRef.current.clearError();
+      if (toolAbortRef.current.signal.aborted) {
+        toolAbortRef.current = new AbortController();
+      }
 
-  const interrupt = useCallback(() => {
-    stopActiveStream(true);
-  }, [stopActiveStream]);
+      
+      const turn = await beginTurnChangeSet({
+        cwd: process.cwd(),
+        sessionId,
+      });
+      changeSetIdRef.current = turn.changeSetId;
+      resetChangeTurn({
+        sessionId,
+        changeSetId: turn.changeSetId,
+      });
+      resetReadGuard(sessionId, process.cwd());
+      resetTurnGuards(sessionId);
 
-  return { messages, streaming, submit, abort, interrupt };
+      return chatApiRef.current.sendMessage({
+        text: params.userText,
+        metadata: {
+          mode: params.mode,
+          model: params.model,
+        },
+      });
+    },
+    [sessionId],
+  );
+
+  const clearError = useCallback(() => {
+    chatApiRef.current.clearError();
+  }, []);
+
+  return {
+    messages: chat.messages,
+    status: chat.status,
+    error: chat.error,
+    clearError,
+    submit,
+    abort: stopAll,
+    interrupt: stopAll,
+  };
 }

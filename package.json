@@ -1,17 +1,22 @@
 {
   "name": "kloud-code",
   "version": "1.0.0",
+  "devDependencies": {
+    "@types/bun": "^1.4.0",
+    "typescript": "^5.8.3"
+  },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "dev:cli": "bun run --watch packages/cli/src/index.tsx",
     "dev:server": "bun run --hot packages/server/src/index.ts",
-    "dev:client": "bun run --cwd packages/client dev",
-    "build:client": "bun run --cwd packages/client build"
+    "build:cli": "bun run --filter @kloud-code/cli build",
+    "link:cli": "bun run build:cli && cd packages/cli && bun link",
+    "test": "bun test packages/shared/src packages/cli/src",
+    "typecheck": "bun run --filter @kloud-code/shared typecheck && bun run --filter @kloud-code/cli typecheck && bun run --filter @kloud-code/server typecheck"
   },
-  "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "tailwindcss": "^4.3.3"
+  "dependencies": {
+    "dotenv": "^17.4.2"
   }
 }
