@@ -14,7 +14,7 @@ export function RootLayout() {
           <DialogProvider>
             <PromptConfigProvider>
               <ThemedRoot>
-                {/* Outlet is used to render the child routes */}
+                { }
                 <Outlet />
               </ThemedRoot>
             </PromptConfigProvider>

@@ -26,13 +26,13 @@ export const COPY = {
     working: "Klyro is working…",
   },
   bot: {
-    empty: "No response.",
+    empty: "No response text yet.",
     interrupted: "Stopped early",
     reasoningActive: "thinking",
     reasoningDone: "thought",
-    toolsRunning: "Running",
-    toolsDone: "Done",
-    live: "typing",
+    toolsRunning: "working",
+    toolsDone: "tools",
+    live: "live",
   },
   user: {
     label: BRAND.user,

@@ -5,8 +5,8 @@ import { requireAuth, type AuthenticatedEnv } from "../middleware/require-auth";
 import { createCheckoutUrl, createCustomerPortalUrl } from "../lib/polar";
 
 const app = new Hono<AuthenticatedEnv>()
-  // Polar redirects the browser here after checkout. This must stay public —
-  // the redirect has no auth token.
+  
+  
   .get("/success", (c) => {
     return c.text("Payment successful. You can close this window and return to Kloud Code.");
   })

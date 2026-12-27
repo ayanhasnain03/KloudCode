@@ -31,13 +31,13 @@ export function CommandMenu({
   const { colors } = useTheme();
   const filtered = getFilteredCommands(query);
 
-  // Explicit heights only — OpenTUI does not reliably expand after height={0}
-  // if the open state uses `undefined` instead of a concrete size.
+  
+  
   const listHeight =
     filtered.length === 0
       ? 2
       : Math.min(filtered.length, MAX_VISIBLE_COMMANDS);
-  // +2 for border/padding chrome when open
+  
   const chrome = open ? 2 : 0;
   const visibleHeight = open ? listHeight + chrome : 0;
 

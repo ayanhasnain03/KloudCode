@@ -205,7 +205,7 @@ function getMentionCandidates(query: string): MentionCandidate[] {
     return directMatches;
   }
 
-  // No direct hit — walk the tree for basename prefix matches.
+  
   const fallbackMatches: MentionCandidate[] = [];
 
   const visit = (
@@ -270,7 +270,7 @@ function FileMentionMenu({
     candidates.length === 0
       ? 2
       : Math.min(candidates.length, MAX_VISIBLE_MENTIONS);
-  // Explicit heights only — OpenTUI does not reliably expand after height={0}.
+  
   const chrome = open ? 2 : 0;
   const visibleHeight = open ? listHeight + chrome : 0;
 
@@ -475,8 +475,8 @@ export function InputBar({
 
       if (command.action) {
         command.action({
-          // Tearing the renderer down inside a key handler kills the process
-          // mid-commit, so let the current frame finish first.
+          
+          
           exit: () => setTimeout(() => renderer.destroy(), 0),
           toast,
           dialog,
@@ -529,8 +529,8 @@ export function InputBar({
 
     textarea.replaceText(nextText);
     textarea.cursorOffset = mention.start + insertion.length + 1;
-    // Content-change events can lag behind replaceText; sync from the
-    // values we just wrote so the menu updates immediately.
+    
+    
     syncMentionMenu(nextText, mention.start + insertion.length + 1);
   }, [syncMentionMenu]);
 

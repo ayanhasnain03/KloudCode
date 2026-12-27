@@ -59,9 +59,7 @@ type CreateCheckoutUrlParams = {
   requestUrl: string;
 };
 
-/**
- * Creates a Polar checkout URL for a customer.
- */
+
 export async function createCheckoutUrl({
   customerExternalId,
   requestUrl,
@@ -81,9 +79,7 @@ export async function createCheckoutUrl({
   return result.url;
 }
 
-/**
- * Creates a Polar customer portal URL.
- */
+
 export async function createCustomerPortalUrl({
   customerExternalId,
   requestUrl,
@@ -99,9 +95,7 @@ export async function createCustomerPortalUrl({
   return result.customerPortalUrl;
 }
 
-/**
- * Returns the customer's current available credit balance.
- */
+
 export async function getAvailableCreditsBalance(
   customerExternalId: string,
 ): Promise<number> {
@@ -139,9 +133,7 @@ type IngestAiUsageParams = {
   credits: number;
 };
 
-/**
- * Sends AI usage to Polar.
- */
+
 export async function ingestAiUsage({
   externalCustomerId,
   eventId,

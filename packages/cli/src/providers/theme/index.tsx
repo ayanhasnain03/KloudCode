@@ -53,9 +53,9 @@ function persistTheme(theme: Theme) {
 type ThemeContextValue = {
   colors: ThemeColors,
   currentTheme: Theme,
-  /** Applies a theme and writes it to the preference file. */
+  
   setTheme: (theme: Theme) => void
-  /** Applies a theme for the current run only, leaving the saved preference untouched. */
+  
   previewTheme: (theme: Theme) => void
 }
 

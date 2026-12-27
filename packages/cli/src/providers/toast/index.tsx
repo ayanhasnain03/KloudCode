@@ -106,8 +106,8 @@ function Toast({ currentToast }: ToastProps) {
     ? `${currentToast.title} — ${currentToast.message}`
     : (currentToast?.message ?? "");
 
-  // Compact single-line toast; fixed size avoids OpenTUI expand-after-0 bugs.
-  const toastWidth = Math.max(28, Math.min(48, width - 8));
+  
+  const toastWidth = Math.max(36, Math.min(72, width - 6));
   const toastHeight = 3;
 
   return (

@@ -8,10 +8,7 @@ type SpinnerProps = {
   active?: boolean;
 };
 
-/**
- * Holographic voxel — two glyphs phase-shift like a rotating energy cell.
- * Fixed 2-cell width so idle/loading never remounts siblings next to the textarea.
- */
+
 const VOXEL_FRAMES = [
   "▖▗",
   "▝▛",
@@ -58,11 +55,11 @@ export function Spinner({ active = true }: SpinnerProps) {
 
 type LoadingPanelProps = {
   message?: string;
-  /** Kept for call-site compatibility; both use the voxel spinner. */
+  
   variant?: "orbit" | "ring";
 };
 
-/** Centered loading panel for dialogs and empty session shells. */
+
 export function LoadingPanel({
   message = "Loading…",
 }: LoadingPanelProps) {

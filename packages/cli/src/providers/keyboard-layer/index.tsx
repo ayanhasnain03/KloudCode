@@ -82,14 +82,14 @@ export function KeyboardLayerProvider({ children }: {
         return;
       }
     }
-    // Destroying the renderer from inside the key handler tears down native
-    // nodes mid-frame; let the current frame finish first.
+    
+    
     setTimeout(() => renderer.destroy(), 0);
   })
 
-  // Only changes when the active layer changes, so consumers (notably the
-  // input bar wrapping the focused textarea) do not re-render on unrelated
-  // provider updates.
+  
+  
+  
   const value = useMemo<KeyboardLayerContextValue>(
     () => ({ push, pop, isTopLayer, setResponder, topLayer }),
     [push, pop, isTopLayer, setResponder, topLayer],

@@ -25,7 +25,7 @@ export function writeLastSessionId(id: string): void {
     mkdirSync(CONFIG_DIR, { recursive: true });
     writeFileSync(LAST_SESSION_PATH, JSON.stringify({ id } satisfies LastSession), "utf-8");
   } catch {
-    // Best-effort — crash recovery is optional.
+    
   }
 }
 
@@ -33,6 +33,6 @@ export function clearLastSessionId(): void {
   try {
     unlinkSync(LAST_SESSION_PATH);
   } catch {
-    // ignore
+    
   }
 }

@@ -76,7 +76,6 @@ type ClipTextProps = {
   bold?: boolean;
 };
 
-/** Single-line text that clips instead of wrapping or spilling layout. */
 export function ClipText({
   children,
   tone = "body",
@@ -164,22 +163,23 @@ export function BrandMark({ size = "hero" }: BrandMarkProps) {
 
   if (size === "compact") {
     return (
-      <box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
-        <box
-          width={3}
-          height={1}
-          justifyContent="center"
-          alignItems="center"
-          backgroundColor={colors.borderSoft}
-          flexShrink={0}
-        >
+      <box
+        flexDirection="row"
+        gap={1}
+        alignItems="center"
+        flexShrink={0}
+        width="100%"
+        justifyContent="space-between"
+      >
+        <box flexDirection="row" gap={1} alignItems="center">
           <text fg={colors.primary} attributes={TextAttributes.BOLD}>
             {BRAND.monogram}
           </text>
+          <text fg={colors.text} attributes={TextAttributes.BOLD}>
+            {BRAND.name}
+          </text>
         </box>
-        <text fg={colors.text} attributes={TextAttributes.BOLD}>
-          {BRAND.name}
-        </text>
+        <text fg={colors.textDim}>{BRAND.tagline}</text>
       </box>
     );
   }
@@ -219,7 +219,6 @@ export function BrandMark({ size = "hero" }: BrandMarkProps) {
   );
 }
 
-/** Secondary copy — readable muted tone, never double-dimmed. */
 export function MutedText({
   children,
   bold = false,
@@ -238,7 +237,6 @@ export function MutedText({
   );
 }
 
-/** Tertiary copy for hints and chrome. */
 export function DimText({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
   return <text fg={colors.textDim}>{children}</text>;

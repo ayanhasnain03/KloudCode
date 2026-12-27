@@ -54,11 +54,7 @@ export function usePromptConfigModel(): SupportedChatModelId {
   return value;
 }
 
-/**
- * Stable actions only — this context value never changes identity, so
- * components that just need to read or set mode/model (the input bar) do not
- * re-render when the mode flips.
- */
+
 export function usePromptConfigActions(): PromptConfigActions {
   const value = useContext(PromptConfigActionsContext);
   if (!value) {

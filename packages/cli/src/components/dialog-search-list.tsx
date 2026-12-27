@@ -17,9 +17,9 @@ type DialogSearchListProps<T> = {
   getKey: (item: T) => string;
   placeholder?: string;
   emptyText?: string;
-  /** Prefer selecting this key when items load / search resets. */
+  
   defaultSelectedKey?: string;
-  /** Optional content rendered above the search field. */
+  
   header?: ReactNode;
   footer?: ReactNode;
 };
@@ -71,7 +71,7 @@ export function DialogSearchList<T>({
     onHighlightRef.current?.(item);
   }, [getKey]);
 
-  // Prefer the active/default key once items arrive (async lists).
+  
   useEffect(() => {
     if (didInitSelection.current || items.length === 0) return;
     didInitSelection.current = true;

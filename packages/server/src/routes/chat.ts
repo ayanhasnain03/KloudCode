@@ -26,9 +26,6 @@ import { isSupportedChatModel, resolveChatModel, type ResolvedModel } from "../l
 import { calculateCreditsForUsage } from "../lib/credits";
 import { ingestAiUsage } from "../lib/polar";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 type ChatMessageMetadata = {
   mode?: ModeType;
@@ -45,9 +42,6 @@ type KloudCodeUIMessage = UIMessage<
 
 type ChatRequest = z.infer<typeof submitSchema>;
 
-// ---------------------------------------------------------------------------
-// Validation
-// ---------------------------------------------------------------------------
 
 function isUIMessage(value: unknown): value is KloudCodeUIMessage {
   return (
@@ -71,9 +65,6 @@ const submitValidator = zValidator("json", submitSchema, (result, c) => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// Message helpers
-// ---------------------------------------------------------------------------
 
 function loadStoredMessages(sessionMessages: unknown): KloudCodeUIMessage[] {
   if (!Array.isArray(sessionMessages)) {
@@ -97,7 +88,7 @@ function withRequestMetadata(
   };
 }
 
-/** Update an existing message by id, or append it if it is new. */
+
 function mergeMessage(
   history: KloudCodeUIMessage[],
   incoming: KloudCodeUIMessage,
@@ -140,9 +131,6 @@ function hasPendingToolCalls(message: KloudCodeUIMessage): boolean {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Persistence & billing
-// ---------------------------------------------------------------------------
 
 async function saveSessionMessages(
   sessionId: string,
@@ -188,9 +176,6 @@ async function billChatMessageUsage(params: {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Route
-// ---------------------------------------------------------------------------
 
 const app = new Hono<AuthenticatedEnv>()
   .use(requireAuth)
@@ -207,6 +192,8 @@ const app = new Hono<AuthenticatedEnv>()
     }
 
     const startTime = Date.now();
+    
+    
     const tools = getToolContracts(mode);
     const resolvedModel = resolveChatModel(model);
     const storedMessages = loadStoredMessages(session.messages);
@@ -226,6 +213,8 @@ const app = new Hono<AuthenticatedEnv>()
       system: buildSystemPrompt(mode),
       messages: modelMessages,
       tools,
+      
+      activeTools: Object.keys(tools) as Array<keyof typeof tools>,
       providerOptions: resolvedModel.providerOptions as Parameters<
         typeof streamText
       >[0]["providerOptions"],

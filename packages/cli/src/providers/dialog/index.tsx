@@ -1,4 +1,12 @@
-import { createContext, useContext, useState, useCallback, useMemo } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+} from "react";
 
 import type { ReactNode } from "react";
 
@@ -9,53 +17,108 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import type { DialogConfig } from "./types";
 import { useKeyboardLayer } from "../keyboard-layer";
 import { useTheme } from "../theme";
-
+import { ConfirmDialogContent } from "../../components/dialogs/confirm-dialog";
+import {
+  registerUserConfirmHandler,
+  type UserConfirmRequest,
+} from "../../lib/tools/user-confirm";
 
 export type DialogContextValue = {
-  open: (config: DialogConfig) => void
-  close: () => void
-}
+  open: (config: DialogConfig) => void;
+  close: () => void;
+};
 
 const DialogContext = createContext<DialogContextValue | null>(null);
-
 
 export function useDialog(): DialogContextValue {
   const value = useContext(DialogContext);
   if (!value) throw new Error("useDialog must be used withing DialogProvider");
-  return value
+  return value;
 }
 
-
-export function DialogProvider({
-  children
-}: {
-  children: ReactNode
-}) {
+export function DialogProvider({ children }: { children: ReactNode }) {
   const [currentDialog, setCurrentDialog] = useState<DialogConfig | null>(null);
+  const currentDialogRef = useRef<DialogConfig | null>(null);
+  currentDialogRef.current = currentDialog;
   const { push, pop } = useKeyboardLayer();
 
-
   const close = useCallback(() => {
+    const prev = currentDialogRef.current;
+    if (!prev) return;
     setCurrentDialog(null);
-    pop("dialog")
-  }, [pop])
+    pop("dialog");
+    prev.onDismiss?.();
+  }, [pop]);
 
-  const open = useCallback((config: DialogConfig) => {
-    setCurrentDialog(config);
-    push("dialog", () => {
-      close();
-      return true
-    })
-  }, [push, close])
+  const open = useCallback(
+    (config: DialogConfig) => {
+      setCurrentDialog(config);
+      push("dialog", () => {
+        close();
+        return true;
+      });
+    },
+    [push, close],
+  );
 
-  const value = useMemo<DialogContextValue>(() => ({ open, close }), [open, close]);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  useEffect(() => {
+    registerUserConfirmHandler((request: UserConfirmRequest) => {
+      return new Promise<boolean>((resolve) => {
+        let settled = false;
+        const finish = (value: boolean) => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+
+        const closeWithoutDismiss = () => {
+          if (!currentDialogRef.current) return;
+          setCurrentDialog(null);
+          pop("dialog");
+        };
+
+        openRef.current({
+          title: request.title,
+          description: request.message,
+          hints: "y / enter approve · n / esc deny",
+          width: 64,
+          onDismiss: () => finish(false),
+          children: (
+            <ConfirmDialogContent
+              detail={request.detail}
+              onApprove={() => {
+                finish(true);
+                closeWithoutDismiss();
+              }}
+              onDeny={() => {
+                finish(false);
+                closeWithoutDismiss();
+              }}
+            />
+          ),
+        });
+      });
+    });
+
+    return () => {
+      registerUserConfirmHandler(null);
+    };
+  }, [pop]);
+
+  const value = useMemo<DialogContextValue>(
+    () => ({ open, close }),
+    [open, close],
+  );
 
   return (
     <DialogContext.Provider value={value}>
       {children}
       <Dialog currentDialog={currentDialog} close={close} />
     </DialogContext.Provider>
-  )
+  );
 }
 
 type DialogProps = {
@@ -68,7 +131,6 @@ function Dialog({ currentDialog, close }: DialogProps) {
   const { colors } = useTheme();
   const dimensions = useTerminalDimensions();
 
-
   useKeyboard((key) => {
     if (!currentDialog || !isTopLayer("dialog")) return;
 
@@ -78,11 +140,14 @@ function Dialog({ currentDialog, close }: DialogProps) {
   });
 
   const isOpen = currentDialog !== null;
-  const dialogWidth = Math.min(currentDialog?.width ?? 56, dimensions.width - 8);
+  const dialogWidth = Math.min(
+    currentDialog?.width ?? 56,
+    dimensions.width - 8,
+  );
 
-  // The overlay root stays mounted even when closed. Removing and re-adding
-  // this absolutely positioned node is a structural mutation of the OpenTUI
-  // tree, which is what crashes the renderer.
+  
+  
+  
   return (
     <box
       position="absolute"
@@ -120,7 +185,13 @@ function Dialog({ currentDialog, close }: DialogProps) {
               alignItems="flex-start"
               justifyContent="space-between"
             >
-              <box flexDirection="column" gap={0} flexGrow={1} overflow="hidden" minWidth={0}>
+              <box
+                flexDirection="column"
+                gap={0}
+                flexGrow={1}
+                overflow="hidden"
+                minWidth={0}
+              >
                 <text attributes={TextAttributes.BOLD} fg={colors.text}>
                   {currentDialog.title}
                 </text>
@@ -134,11 +205,15 @@ function Dialog({ currentDialog, close }: DialogProps) {
 
             <box height={1} width="100%" backgroundColor={colors.borderSoft} />
 
-            <box flexGrow={1}>
-              {currentDialog.children}
-            </box>
+            <box flexGrow={1}>{currentDialog.children}</box>
 
-            <box flexDirection="row" justifyContent="center" height={1} overflow="hidden" width="100%">
+            <box
+              flexDirection="row"
+              justifyContent="center"
+              height={1}
+              overflow="hidden"
+              width="100%"
+            >
               <text fg={colors.textDim} wrapMode="none" width="100%">
                 {currentDialog.hints ?? ""}
               </text>
@@ -148,4 +223,4 @@ function Dialog({ currentDialog, close }: DialogProps) {
       )}
     </box>
   );
-};
+}

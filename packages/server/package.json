@@ -9,6 +9,8 @@
     "dev": "bun run --hot src/index.ts",
     "build": "bun build src/index.ts --outdir dist --target bun",
     "start": "bun src/index.ts",
+    "test": "bun test src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "postinstall": "bun run --cwd ../database db:generate"
   },
   "dependencies": {

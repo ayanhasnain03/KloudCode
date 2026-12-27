@@ -37,7 +37,7 @@ export function NewSession() {
     return parsed.success ? parsed.data : null;
   }, [location.state]);
 
-  // Guard: if navigated directly to this screen, redirect to home
+  
   useEffect(() => {
     if (!state?.message) {
       navigate("/", { replace: true });
@@ -46,7 +46,7 @@ export function NewSession() {
 
 
 
-  // create the session on mount
+  
 
   useEffect(() => {
     if (!state || hasStartedRef.current) return;
